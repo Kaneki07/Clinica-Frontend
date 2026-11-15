@@ -1,0 +1,12 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import AppointmentsBoard from '../../modules/appointments/AppointmentsBoard';
+---
+
+<Layout
+  title="Gestión de citas"
+  subtitle="Registra, confirma y organiza la agenda médica"
+  active="citas"
+>
+  <AppointmentsBoard client:load />
+</Layout>

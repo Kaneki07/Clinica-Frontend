@@ -1,0 +1,13 @@
+---
+import Layout from '../layouts/Layout.astro';
+import ReceptionPanel from '../modules/reception/ReceptionPanel';
+---
+
+<Layout
+  title="Recepción"
+  subtitle="Confirmación de pacientes y notificaciones de los doctores"
+  active="recepcion"
+  roles="admin,recepcion"
+>
+  <ReceptionPanel client:load />
+</Layout>

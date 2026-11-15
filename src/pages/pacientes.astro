@@ -1,0 +1,12 @@
+---
+import Layout from '../layouts/Layout.astro';
+import PatientsManager from '../modules/patients/PatientsManager';
+---
+
+<Layout
+  title="Pacientes"
+  subtitle="Registro e historias del departamento de Historias Médicas"
+  active="pacientes"
+>
+  <PatientsManager client:load />
+</Layout>

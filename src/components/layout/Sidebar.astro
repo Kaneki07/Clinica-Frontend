@@ -1,0 +1,181 @@
+---
+import Icon from '../ui/Icon.astro';
+
+interface Props {
+  active?: string;
+}
+
+const { active = 'dashboard' } = Astro.props;
+
+const sections = [
+  {
+    title: 'Principal',
+    links: [
+      {
+        key: 'dashboard',
+        href: '/dashboard',
+        label: 'Panel general',
+        icon: 'dashboard',
+        roles: 'admin,doctor,recepcion',
+      },
+      {
+        key: 'citas',
+        href: '/citas',
+        label: 'Gestión de citas',
+        icon: 'calendar',
+        roles: 'admin,doctor,recepcion',
+      },
+      {
+        key: 'pacientes',
+        href: '/pacientes',
+        label: 'Pacientes',
+        icon: 'users',
+        roles: 'admin,doctor,recepcion',
+      },
+    ],
+  },
+  {
+    title: 'Operación',
+    links: [
+      {
+        key: 'doctores',
+        href: '/doctores',
+        label: 'Sala del doctor',
+        icon: 'stethoscope',
+        roles: 'admin,doctor',
+      },
+      {
+        key: 'recepcion',
+        href: '/recepcion',
+        label: 'Recepción',
+        icon: 'clipboard',
+        roles: 'admin,recepcion',
+      },
+    ],
+  },
+  {
+    title: 'Administración',
+    links: [
+      {
+        key: 'usuarios',
+        href: '/admin/usuarios',
+        label: 'Cuentas y roles',
+        icon: 'shield',
+        roles: 'admin',
+      },
+    ],
+  },
+] as const;
+---
+
+<aside
+  id="app-sidebar"
+  class="fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col bg-ink-950 text-slate-200 transition-transform duration-300 lg:translate-x-0"
+>
+  <div class="flex items-center gap-3 px-5 pt-6 pb-5">
+    <span
+      class="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-lg shadow-brand-950/40"
+    >
+      <Icon name="plus" class="h-5 w-5" strokeWidth={2.4} />
+    </span>
+    <div class="min-w-0">
+      <p class="font-display truncate text-sm font-semibold text-white">
+        Dr. Francisco Hidalgo
+      </p>
+      <p class="text-[11px] font-medium tracking-wide text-brand-300/80 uppercase">
+        Historias Médicas
+      </p>
+    </div>
+    <button
+      id="sidebar-close"
+      type="button"
+      class="ml-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white/5 hover:text-white lg:hidden"
+      aria-label="Cerrar menú"
+    >
+      <Icon name="close" class="h-4 w-4" />
+    </button>
+  </div>
+
+  <nav class="flex-1 overflow-y-auto px-3 pb-4">
+    {
+      sections.map((section) => (
+        <div class="mb-5" data-nav-section>
+          <p class="px-3 pb-2 text-[10px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+            {section.title}
+          </p>
+          <div class="space-y-1">
+            {section.links.map((link) => (
+              <a
+                href={link.href}
+                data-roles={link.roles}
+                class:list={[
+                  'group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition',
+                  active === link.key
+                    ? 'bg-brand-500/15 text-white ring-1 ring-brand-400/20'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white',
+                ]}
+              >
+                <Icon
+                  name={link.icon}
+                  class:list={[
+                    'h-[18px] w-[18px] transition',
+                    active === link.key
+                      ? 'text-brand-300'
+                      : 'text-slate-500 group-hover:text-slate-300',
+                  ]}
+                />
+                <span>{link.label}</span>
+                {active === link.key && (
+                  <span class="ml-auto h-1.5 w-1.5 rounded-full bg-brand-300" />
+                )}
+              </a>
+            ))}
+          </div>
+        </div>
+      ))
+    }
+
+    <div class="mt-2 rounded-2xl border border-white/10 bg-white/5 p-4">
+      <div class="flex items-center gap-2 text-brand-300">
+        <Icon name="heart" class="h-4 w-4" />
+        <p class="text-xs font-semibold">Jornada activa</p>
+      </div>
+      <p class="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+        Confirma la llegada de cada paciente antes de pasarlo a consulta.
+      </p>
+    </div>
+  </nav>
+
+  <div class="border-t border-white/10 p-4">
+    <div class="flex items-center gap-3 rounded-xl bg-white/5 p-3">
+      <span
+        data-user-initials
+        class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-500/20 text-xs font-bold text-brand-200"
+      >
+        LH
+      </span>
+      <div class="min-w-0 flex-1">
+        <p data-user-name class="truncate text-sm font-semibold text-white">
+          Usuario
+        </p>
+        <p data-user-role class="truncate text-[11px] text-slate-400">
+          Rol
+        </p>
+      </div>
+      <button
+        type="button"
+        data-logout
+        class="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-white/10 hover:text-white"
+        title="Cerrar sesión"
+        aria-label="Cerrar sesión"
+      >
+        <Icon name="logout" class="h-4 w-4" />
+      </button>
+    </div>
+  </div>
+</aside>
+
+<div
+  id="sidebar-overlay"
+  class="fixed inset-0 z-30 hidden bg-ink-950/50 backdrop-blur-sm lg:hidden"
+/>

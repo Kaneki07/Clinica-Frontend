@@ -1,0 +1,176 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Icon from '../components/ui/Icon.astro';
+import LoginForm from '../modules/auth/LoginForm';
+
+const features = [
+  {
+    icon: 'calendar',
+    title: 'Agenda centralizada',
+    text: 'Citas ordenadas por doctor, fecha y turno.',
+  },
+  {
+    icon: 'clipboard',
+    title: 'Recepción conectada',
+    text: 'Confirmación de llegada y avisos en tiempo real.',
+  },
+  {
+    icon: 'stethoscope',
+    title: 'Sala del doctor',
+    text: 'Cola de pacientes y cambios de orden.',
+  },
+  {
+    icon: 'shield',
+    title: 'Accesos por rol',
+    text: 'Historias Médicas, doctores y recepción.',
+  },
+] as const;
+
+const apiBaseUrl = (
+  import.meta.env.PUBLIC_API_URL ?? 'http://localhost:4000/api'
+).replace(/\/+$/, '');
+---
+
+<Layout bare title="Acceso">
+  <div class="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
+    <section
+      class="relative hidden overflow-hidden bg-ink-950 p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-14"
+    >
+      <div class="bg-grid absolute inset-0 opacity-30"></div>
+      <div
+        class="absolute -top-32 -left-24 h-80 w-80 rounded-full bg-brand-500/20 blur-3xl"
+      >
+      </div>
+      <div
+        class="absolute -right-24 -bottom-24 h-96 w-96 rounded-full bg-brand-700/30 blur-3xl"
+      >
+      </div>
+
+      <div class="relative flex items-center gap-3">
+        <span
+          class="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-700 text-white shadow-lg shadow-brand-950/50"
+        >
+          <Icon name="plus" class="h-5 w-5" strokeWidth={2.4} />
+        </span>
+        <div>
+          <p class="font-display text-sm font-semibold">Dr. Francisco Hidalgo</p>
+          <p
+            class="text-[10px] font-semibold tracking-[0.16em] text-brand-300/80 uppercase"
+          >
+            Historias Médicas
+          </p>
+        </div>
+      </div>
+
+      <div class="relative max-w-xl py-12">
+        <span
+          class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-brand-200"
+        >
+          <span class="h-1.5 w-1.5 rounded-full bg-brand-400"></span>
+          Sistema interno de gestión
+        </span>
+        <h1
+          class="font-display mt-5 text-4xl leading-[1.1] font-semibold xl:text-5xl"
+        >
+          Citas médicas con orden y claridad.
+        </h1>
+        <p class="mt-4 max-w-lg text-sm leading-relaxed text-slate-300/90">
+          Un solo lugar para registrar pacientes, organizar la agenda y
+          coordinar la atención entre recepción y consulta.
+        </p>
+
+        <div class="mt-8 grid gap-3 sm:grid-cols-2">
+          {
+            features.map((feature) => (
+              <div class="rounded-xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
+                <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand-500/15 text-brand-300">
+                  <Icon name={feature.icon} class="h-4 w-4" />
+                </span>
+                <p class="mt-2.5 text-sm font-semibold text-white">
+                  {feature.title}
+                </p>
+                <p class="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                  {feature.text}
+                </p>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+
+      <div
+        class="relative flex items-center justify-between border-t border-white/10 pt-5 text-[11px] text-slate-400"
+      >
+        <span>Uso exclusivo del personal autorizado</span>
+        <span class="inline-flex items-center gap-1.5 text-brand-300">
+          <Icon name="heart" class="h-3.5 w-3.5" />
+          Jornada activa
+        </span>
+      </div>
+    </section>
+
+    <section class="flex min-h-screen items-center justify-center px-5 py-10 sm:px-8">
+      <div class="w-full max-w-md">
+        <div class="mb-8 flex items-center gap-3 lg:hidden">
+          <span
+            class="grid h-10 w-10 place-items-center rounded-xl bg-ink-950 text-brand-300"
+          >
+            <Icon name="plus" class="h-5 w-5" strokeWidth={2.4} />
+          </span>
+          <div>
+            <p class="font-display text-sm font-semibold text-slate-900">
+              Dr. Francisco Hidalgo
+            </p>
+            <p
+              class="text-[10px] font-semibold tracking-wide text-brand-700 uppercase"
+            >
+              Historias Médicas
+            </p>
+          </div>
+        </div>
+
+        <div class="mb-7">
+          <h2 class="font-display text-2xl font-semibold text-slate-900">
+            Iniciar sesión
+          </h2>
+          <p class="mt-1.5 text-sm text-slate-500">
+            Selecciona tu rol e ingresa al sistema de gestión de citas.
+          </p>
+        </div>
+
+        <LoginForm client:load />
+
+        <div
+          class="mt-8 flex items-center justify-center gap-2 border-t border-slate-100 pt-5 text-[11px] text-slate-400"
+        >
+          <Icon name="shield" class="h-3.5 w-3.5" />
+          <span>Clínica Dr. Francisco Hidalgo · 2026</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</Layout>
+
+<script is:inline define:vars={{ apiBaseUrl }}>
+  (async function () {
+    try {
+      const response = await fetch(apiBaseUrl + '/auth/me', {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!response.ok) return;
+
+      const data = await response.json();
+      if (data && data.user) {
+        localStorage.setItem(
+          'clinica.session.v1',
+          JSON.stringify({ user: data.user, loginAt: new Date().toISOString() }),
+        );
+        window.location.replace('/dashboard');
+      }
+    } catch (error) {
+      /* sin sesión activa */
+    }
+  })();
+</script>

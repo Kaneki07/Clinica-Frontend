@@ -1,0 +1,12 @@
+---
+import Layout from '../layouts/Layout.astro';
+import DashboardOverview from '../modules/dashboard/DashboardOverview';
+---
+
+<Layout
+  title="Panel general"
+  subtitle="Resumen de la jornada y accesos rápidos"
+  active="dashboard"
+>
+  <DashboardOverview client:load />
+</Layout>

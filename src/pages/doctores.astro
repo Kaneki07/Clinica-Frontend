@@ -1,0 +1,13 @@
+---
+import Layout from '../layouts/Layout.astro';
+import DoctorQueue from '../modules/doctors/DoctorQueue';
+---
+
+<Layout
+  title="Sala del doctor"
+  subtitle="Cola de pacientes, orden de atención y avisos a recepción"
+  active="doctores"
+  roles="admin,doctor"
+>
+  <DoctorQueue client:load />
+</Layout>

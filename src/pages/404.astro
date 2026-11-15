@@ -1,0 +1,32 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Icon from '../components/ui/Icon.astro';
+---
+
+<Layout bare title="Página no encontrada">
+  <div class="flex min-h-screen items-center justify-center bg-slate-50 px-6">
+    <div class="w-full max-w-md text-center">
+      <span
+        class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-ink-950 text-brand-300"
+      >
+        <Icon name="heart" class="h-6 w-6" />
+      </span>
+      <p class="mt-6 text-xs font-bold tracking-[0.2em] text-brand-700 uppercase">
+        Error 404
+      </p>
+      <h1 class="font-display mt-2 text-2xl font-semibold text-slate-900">
+        No encontramos esta página
+      </h1>
+      <p class="mt-2 text-sm text-slate-500">
+        El enlace puede haber cambiado o no tienes acceso a esta sección.
+      </p>
+      <a
+        href="/dashboard"
+        class="mt-6 inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
+      >
+        Volver al panel
+        <Icon name="arrow" class="h-4 w-4" />
+      </a>
+    </div>
+  </div>
+</Layout>

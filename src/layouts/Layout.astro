@@ -1,0 +1,233 @@
+---
+import '../styles/global.css';
+import Sidebar from '../components/layout/Sidebar.astro';
+import Topbar from '../components/layout/Topbar.astro';
+
+interface Props {
+  title?: string;
+  subtitle?: string;
+  active?: string;
+  roles?: string;
+  bare?: boolean;
+}
+
+const {
+  title = 'Panel general',
+  subtitle,
+  active = 'dashboard',
+  roles = 'admin,doctor,recepcion',
+  bare = false,
+} = Astro.props;
+
+const apiBaseUrl = (
+  import.meta.env.PUBLIC_API_URL ?? 'http://localhost:4000/api'
+).replace(/\/+$/, '');
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Sistema de gestión de citas médicas de la Clínica Dr. Francisco Hidalgo."
+    />
+    <meta name="theme-color" content="#042f2e" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>{title} · Clínica Dr. Francisco Hidalgo</title>
+  </head>
+
+  <body>
+    {
+      bare ? (
+        <slot />
+      ) : (
+        <div class="min-h-screen bg-slate-50">
+          <Sidebar active={active} />
+          <div class="flex min-h-screen flex-col lg:pl-72">
+            <Topbar title={title} subtitle={subtitle} />
+            <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+              <slot />
+            </main>
+            <footer class="mx-auto w-full max-w-7xl px-4 pb-6 text-[11px] text-slate-400 sm:px-6 lg:px-8">
+              Clínica Dr. Francisco Hidalgo · Sistema interno de Historias
+              Médicas
+            </footer>
+          </div>
+        </div>
+      )
+    }
+
+    <script is:inline define:vars={{ requiredRoles: roles, isBare: bare, apiBaseUrl }}>
+      (function () {
+        const SESSION_KEY = 'clinica.session.v1';
+        const ROLE_LABELS = {
+          admin: 'Historias Médicas',
+          doctor: 'Doctor',
+          recepcion: 'Recepción',
+        };
+
+        let session = null;
+        try {
+          session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+        } catch (error) {
+          session = null;
+        }
+
+        const required = String(requiredRoles || '')
+          .split(',')
+          .map(function (role) {
+            return role.trim();
+          })
+          .filter(Boolean);
+
+        if (!isBare) {
+          if (!session) {
+            window.location.replace('/');
+            return;
+          }
+          if (required.length && required.indexOf(session.user.role) === -1) {
+            window.location.replace('/dashboard');
+            return;
+          }
+        }
+
+        const initials =
+          (session && session.user.name ? session.user.name.charAt(0) : '') +
+          (session && session.user.lastName
+            ? session.user.lastName.charAt(0)
+            : '');
+
+        document
+          .querySelectorAll('[data-user-initials]')
+          .forEach(function (element) {
+            element.textContent = initials.toUpperCase() || '·';
+          });
+
+        document.querySelectorAll('[data-user-name]').forEach(function (element) {
+          element.textContent = session
+            ? session.user.name + ' ' + session.user.lastName
+            : 'Invitado';
+        });
+
+        document.querySelectorAll('[data-user-role]').forEach(function (element) {
+          element.textContent = session
+            ? ROLE_LABELS[session.user.role] || session.user.role
+            : 'Sin sesión';
+        });
+
+        const dateElement = document.querySelector('[data-today]');
+        if (dateElement) {
+          dateElement.textContent = new Intl.DateTimeFormat('es-ES', {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+          }).format(new Date());
+        }
+
+        function setNotificationCount(unread) {
+          document
+            .querySelectorAll('[data-notification-count]')
+            .forEach(function (element) {
+              element.textContent = unread > 9 ? '9+' : String(unread);
+              element.classList.toggle('hidden', unread === 0);
+            });
+        }
+
+        async function refreshNotificationCount() {
+          if (
+            !session ||
+            (session.user.role !== 'admin' && session.user.role !== 'recepcion')
+          ) {
+            return;
+          }
+
+          try {
+            const response = await fetch(apiBaseUrl + '/notifications', {
+              credentials: 'include',
+              headers: { Accept: 'application/json' },
+            });
+            if (!response.ok) return;
+            const notifications = await response.json();
+            const unread = (Array.isArray(notifications) ? notifications : []).filter(
+              function (notification) {
+                return !notification.read;
+              },
+            ).length;
+            setNotificationCount(unread);
+          } catch (error) {
+            /* backend no disponible */
+          }
+        }
+
+        refreshNotificationCount();
+        window.addEventListener(
+          'clinica:notifications-changed',
+          refreshNotificationCount,
+        );
+
+        document.querySelectorAll('[data-roles]').forEach(function (element) {
+          const allowed = (element.getAttribute('data-roles') || '').split(',');
+          if (!session || allowed.indexOf(session.user.role) === -1) {
+            element.classList.add('hidden');
+          }
+        });
+
+        document
+          .querySelectorAll('[data-nav-section]')
+          .forEach(function (section) {
+            const visibleLinks = section.querySelectorAll(
+              'a[data-roles]:not(.hidden)',
+            );
+            if (visibleLinks.length === 0) section.classList.add('hidden');
+          });
+
+        document.querySelectorAll('[data-logout]').forEach(function (button) {
+          button.addEventListener('click', async function () {
+            try {
+              await fetch(apiBaseUrl + '/auth/logout', {
+                method: 'POST',
+                credentials: 'include',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Accept: 'application/json',
+                },
+                body: '{}',
+              });
+            } catch (error) {
+              /* se limpia la sesión local igualmente */
+            }
+            localStorage.removeItem(SESSION_KEY);
+            window.location.href = '/';
+          });
+        });
+
+        const sidebar = document.getElementById('app-sidebar');
+        const overlay = document.getElementById('sidebar-overlay');
+        const openButton = document.getElementById('sidebar-open');
+        const closeButton = document.getElementById('sidebar-close');
+
+        function openSidebar() {
+          if (sidebar) sidebar.classList.remove('-translate-x-full');
+          if (overlay) overlay.classList.remove('hidden');
+        }
+
+        function closeSidebar() {
+          if (sidebar) sidebar.classList.add('-translate-x-full');
+          if (overlay) overlay.classList.add('hidden');
+        }
+
+        if (openButton) openButton.addEventListener('click', openSidebar);
+        if (closeButton) closeButton.addEventListener('click', closeSidebar);
+        if (overlay) overlay.addEventListener('click', closeSidebar);
+      })();
+    </script>
+  </body>
+</html>

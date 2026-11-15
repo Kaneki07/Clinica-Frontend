@@ -1,0 +1,13 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import AccountsManager from '../../modules/users/AccountsManager';
+---
+
+<Layout
+  title="Cuentas y roles"
+  subtitle="Creación de cuentas para doctores y recepción"
+  active="usuarios"
+  roles="admin"
+>
+  <AccountsManager client:load />
+</Layout>
