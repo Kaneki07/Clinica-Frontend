@@ -23,8 +23,8 @@ import {
 } from '../../components/ui';
 import {
   APPOINTMENT_STATUS,
-  DOCTOR_AVAILABILITY,
   ROLE_META,
+  doctorStatusMeta,
   formatDateTime,
   formatTime,
   pluralize,
@@ -32,7 +32,8 @@ import {
 } from '../../lib/utils';
 import type {
   Appointment,
-  DoctorAvailability,
+  ClinicSettings,
+  DoctorStatus,
   Notification,
   Patient,
   User,
@@ -42,6 +43,8 @@ import { listAppointments } from '../appointments/service';
 import { listDoctorStatuses } from '../doctors/service';
 import { listPatients } from '../patients/service';
 import { listNotifications } from '../reception/service';
+import { getSettings } from '../settings/service';
+import { listSpecialties } from '../specialties/service';
 import { listDoctors } from '../users/service';
 
 export default function DashboardOverview() {
@@ -49,9 +52,9 @@ export default function DashboardOverview() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [doctors, setDoctors] = useState<User[]>([]);
-  const [statuses, setStatuses] = useState<
-    Array<{ doctorId: string; status: DoctorAvailability }>
-  >([]);
+  const [statuses, setStatuses] = useState<DoctorStatus[]>([]);
+  const [settings, setSettings] = useState<ClinicSettings | null>(null);
+  const [specialties, setSpecialties] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -76,6 +79,8 @@ export default function DashboardOverview() {
       listDoctors(),
       listDoctorStatuses(),
       listNotifications(),
+      getSettings().catch(() => null),
+      listSpecialties().catch(() => []),
     ])
       .then(
         ([
@@ -84,6 +89,8 @@ export default function DashboardOverview() {
           nextDoctors,
           nextStatuses,
           nextNotifications,
+          nextSettings,
+          nextSpecialties,
         ]) => {
           if (!active) return;
           setAppointments(nextAppointments);
@@ -91,6 +98,8 @@ export default function DashboardOverview() {
           setDoctors(nextDoctors);
           setStatuses(nextStatuses);
           setNotifications(nextNotifications);
+          setSettings(nextSettings);
+          setSpecialties(nextSpecialties.map((item) => item.name));
         },
       )
       .catch(() => {
@@ -133,11 +142,27 @@ export default function DashboardOverview() {
     (appointment) => appointment.status === 'en_sala',
   ).length;
   const availableDoctors = statuses.filter(
-    (item) => item.status === 'disponible',
+    (item) => !item.inConsultation,
   ).length;
   const unread = notifications.filter(
     (notification) => !notification.read,
   ).length;
+
+  const dailyLimit = settings?.dailyPatientLimit ?? 0;
+
+  const specialtyCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const name of specialties) counts.set(name, 0);
+    for (const appointment of todayAppointments) {
+      counts.set(
+        appointment.specialty,
+        (counts.get(appointment.specialty) ?? 0) + 1,
+      );
+    }
+    return [...counts.entries()]
+      .filter(([, count]) => count > 0 || specialties.length <= 6)
+      .sort((a, b) => b[1] - a[1]);
+  }, [specialties, todayAppointments]);
 
   const quickActions =
     user?.role === 'admin'
@@ -186,13 +211,13 @@ export default function DashboardOverview() {
             {
               href: '/recepcion',
               label: 'Confirmar llegadas',
-              description: 'Control de asistencia',
+              description: 'Buscar por cédula',
               icon: Check,
             },
             {
-              href: '/citas',
-              label: 'Agenda del día',
-              description: 'Revisa las citas',
+              href: '/pacientes',
+              label: 'Pacientes de hoy',
+              description: 'Solo citas del día',
               icon: CalendarDays,
             },
             {
@@ -265,11 +290,11 @@ export default function DashboardOverview() {
         <StatCard
           label="Citas de hoy"
           value={loading ? '—' : todayAppointments.length}
-          hint={pluralize(
+          hint={`${pluralize(
             pending,
             'pendiente por confirmar',
             'pendientes por confirmar',
-          )}
+          )} · cupo ${todayAppointments.length}/${dailyLimit || '—'}`}
           icon={<CalendarDays className="h-5 w-5" />}
           tone="brand"
         />
@@ -391,10 +416,10 @@ export default function DashboardOverview() {
             />
             <ul className="divide-y divide-slate-100">
               {doctors.map((doctor) => {
-                const status =
+                const inConsultation =
                   statuses.find((item) => item.doctorId === doctor.id)
-                    ?.status ?? 'disponible';
-                const meta = DOCTOR_AVAILABILITY[status];
+                    ?.inConsultation ?? false;
+                const meta = doctorStatusMeta(inConsultation);
                 return (
                   <li
                     key={doctor.id}
@@ -421,6 +446,33 @@ export default function DashboardOverview() {
                 );
               })}
             </ul>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Especialidades del día"
+              description="Pacientes programados por especialidad."
+              icon={<ClipboardList className="h-4 w-4" />}
+            />
+            {specialtyCounts.length === 0 ? (
+              <EmptyState
+                icon={<ClipboardList className="h-5 w-5" />}
+                title="Sin especialidades"
+                description="Registra especialidades desde Administración."
+              />
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {specialtyCounts.map(([name, count]) => (
+                  <li
+                    key={name}
+                    className="flex items-center justify-between gap-3 px-5 py-3 sm:px-6"
+                  >
+                    <span className="truncate text-sm text-slate-700">{name}</span>
+                    <Badge tone="brand">{count}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
 
           <Card>

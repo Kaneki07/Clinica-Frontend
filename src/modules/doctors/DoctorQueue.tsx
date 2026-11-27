@@ -25,21 +25,23 @@ import {
 } from '../../components/ui';
 import {
   APPOINTMENT_STATUS,
-  DOCTOR_AVAILABILITY,
+  DOCTOR_STATUS_META,
   cn,
+  doctorStatusMeta,
   formatTime,
+  hasPermission,
   isActiveStatus,
   pluralize,
   todayISO,
 } from '../../lib/utils';
 import type {
   Appointment,
-  DoctorAvailability,
+  DoctorStatus,
   NotificationType,
   Patient,
   User,
 } from '../../lib/types';
-import { hasRole, useSession } from '../auth/session';
+import { useSession } from '../auth/session';
 import { listPatients } from '../patients/service';
 import { listDoctors } from '../users/service';
 import {
@@ -54,21 +56,20 @@ type Notice = { tone: 'success' | 'danger'; message: string } | null;
 
 export default function DoctorQueue() {
   const { user } = useSession();
-  const canOperate = hasRole(user, ['admin', 'doctor']);
+  const canOperate = hasPermission(user, 'appointments.manage');
+  const canManageStatus = hasPermission(user, 'doctors.manage');
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [doctors, setDoctors] = useState<User[]>([]);
-  const [statuses, setStatuses] = useState<
-    Array<{ doctorId: string; status: DoctorAvailability }>
-  >([]);
+  const [statuses, setStatuses] = useState<DoctorStatus[]>([]);
   const [doctorId, setDoctorId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [notifyTarget, setNotifyTarget] = useState<Appointment | null>(null);
   const [notifyMessage, setNotifyMessage] = useState('');
-  const [notifyType, setNotifyType] = useState<NotificationType>('asistencia');
+  const [notifyType, setNotifyType] = useState<NotificationType>('general');
   const [sending, setSending] = useState(false);
 
   async function refresh() {
@@ -122,8 +123,10 @@ export default function DoctorQueue() {
   }, [notice]);
 
   const doctor = doctors.find((candidate) => candidate.id === doctorId);
-  const currentStatus =
-    statuses.find((item) => item.doctorId === doctorId)?.status ?? 'disponible';
+  const inConsultation =
+    statuses.find((item) => item.doctorId === doctorId)?.inConsultation ??
+    false;
+  const currentMeta = doctorStatusMeta(inConsultation);
 
   const patientById = useMemo(() => {
     const map = new Map<string, Patient>();
@@ -153,22 +156,31 @@ export default function DoctorQueue() {
     (appointment) => appointment.status === 'pendiente',
   ).length;
 
-  async function updateAvailability(status: DoctorAvailability) {
+  async function updateAvailability(nextInConsultation: boolean) {
     if (!doctorId) return;
     try {
-      await setDoctorStatus(doctorId, status);
+      await setDoctorStatus(doctorId, nextInConsultation);
       setStatuses((current) => {
         const exists = current.some((item) => item.doctorId === doctorId);
         if (exists) {
           return current.map((item) =>
-            item.doctorId === doctorId ? { ...item, status } : item,
+            item.doctorId === doctorId
+              ? { ...item, inConsultation: nextInConsultation }
+              : item,
           );
         }
-        return [...current, { doctorId, status }];
+        return [
+          ...current,
+          {
+            doctorId,
+            inConsultation: nextInConsultation,
+            updatedAt: new Date().toISOString(),
+          },
+        ];
       });
       setNotice({
         tone: 'success',
-        message: `Estado actualizado a "${DOCTOR_AVAILABILITY[status].label}".`,
+        message: `Estado actualizado a "${doctorStatusMeta(nextInConsultation).label}".`,
       });
     } catch {
       setNotice({
@@ -215,11 +227,11 @@ export default function DoctorQueue() {
   function openNotify(appointment: Appointment) {
     const patient = patientById.get(appointment.patientId);
     setNotifyTarget(appointment);
-    setNotifyType('asistencia');
+    setNotifyType('general');
     setNotifyMessage(
       patient
-        ? `Paciente ${patient.name} ${patient.lastName} requiere confirmación de asistencia en recepción.`
-        : 'Paciente requiere confirmación de asistencia en recepción.',
+        ? `Mensaje sobre ${patient.name} ${patient.lastName} para recepción.`
+        : 'Mensaje para recepción.',
     );
   }
 
@@ -303,11 +315,8 @@ export default function DoctorQueue() {
                 {doctor?.specialty ?? 'Sin especialidad'}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Badge
-                  tone={DOCTOR_AVAILABILITY[currentStatus].tone}
-                  dot
-                >
-                  {DOCTOR_AVAILABILITY[currentStatus].label}
+                <Badge tone={currentMeta.tone} dot>
+                  {currentMeta.label}
                 </Badge>
                 <span className="text-xs text-slate-400">
                   {pluralize(queue.length, 'cita hoy', 'citas hoy')} ·{' '}
@@ -320,34 +329,38 @@ export default function DoctorQueue() {
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <p className="mb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-              Mi disponibilidad
+              Estado de consulta
             </p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                Object.keys(DOCTOR_AVAILABILITY) as DoctorAvailability[]
-              ).map((value) => {
-                const meta = DOCTOR_AVAILABILITY[value];
-                const selected = currentStatus === value;
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { value: false, meta: DOCTOR_STATUS_META.available },
+                { value: true, meta: DOCTOR_STATUS_META.consultation },
+              ].map((option) => {
+                const selected = inConsultation === option.value;
                 return (
                   <button
-                    key={value}
+                    key={String(option.value)}
                     type="button"
-                    disabled={!canOperate || !doctorId}
-                    onClick={() => void updateAvailability(value)}
+                    disabled={!canManageStatus || !doctorId}
+                    onClick={() => void updateAvailability(option.value)}
                     className={cn(
                       'flex flex-col items-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-semibold transition',
                       selected
                         ? 'border-brand-500 bg-white text-slate-800 shadow-sm'
                         : 'border-transparent text-slate-500 hover:bg-white/70',
-                      !canOperate && 'cursor-not-allowed opacity-60',
+                      !canManageStatus && 'cursor-not-allowed opacity-60',
                     )}
                   >
-                    <span className={cn('h-2 w-2 rounded-full', meta.dot)} />
-                    {meta.label}
+                    <span className={cn('h-2 w-2 rounded-full', option.meta.dot)} />
+                    {option.meta.label}
                   </button>
                 );
               })}
             </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
+              Marca «En consulta» mientras atiendes a un paciente. Recepción verá
+              este estado en tiempo real.
+            </p>
           </div>
         </div>
       </Card>
@@ -537,7 +550,6 @@ export default function DoctorQueue() {
                 setNotifyType(event.target.value as NotificationType)
               }
             >
-              <option value="asistencia">Confirmación de asistencia</option>
               <option value="cambio_orden">Cambio de orden</option>
               <option value="general">Mensaje general</option>
             </Select>

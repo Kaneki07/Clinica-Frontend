@@ -5,6 +5,8 @@ import {
   Check,
   ChevronRight,
   Clock,
+  Pencil,
+  Repeat,
   Search,
   Trash2,
   X,
@@ -16,17 +18,22 @@ import {
   Card,
   CardHeader,
   EmptyState,
+  Field,
   Input,
+  Modal,
   SearchInput,
   Select,
+  Textarea,
 } from '../../components/ui';
 import {
   APPOINTMENT_STATUS,
   cn,
   formatDate,
   formatTime,
+  hasPermission,
   isActiveStatus,
   pluralize,
+  recurrenceLabel,
   todayISO,
 } from '../../lib/utils';
 import type {
@@ -41,6 +48,7 @@ import { listDoctors } from '../users/service';
 import {
   deleteAppointment,
   listAppointments,
+  rescheduleAppointment,
   updateAppointmentStatus,
 } from './service';
 import AppointmentForm from './AppointmentForm';
@@ -61,12 +69,18 @@ export default function AppointmentsBoard() {
   const [status, setStatus] = useState<'todos' | AppointmentStatus>('todos');
   const [doctorId, setDoctorId] = useState('todos');
   const [query, setQuery] = useState('');
+  const [editTarget, setEditTarget] = useState<Appointment | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editSeries, setEditSeries] = useState(false);
 
-  const canCreate = hasRole(user, ['admin']);
+  const canCreate = hasPermission(user, 'appointments.create');
+  const canAdjust = user?.role === 'admin';
   const canConfirm = hasRole(user, ['admin', 'recepcion']);
   const canAttend = hasRole(user, ['admin', 'recepcion', 'doctor']);
   const canCancel = hasRole(user, ['admin', 'recepcion']);
-  const canDelete = hasRole(user, ['admin']);
+  const canDelete = hasPermission(user, 'appointments.delete');
 
   async function refresh() {
     const [nextAppointments, nextPatients, nextDoctors] = await Promise.all([
@@ -199,6 +213,43 @@ export default function AppointmentsBoard() {
       setNotice({ tone: 'success', message: 'Cita eliminada.' });
     } catch {
       setNotice({ tone: 'danger', message: 'No se pudo eliminar la cita.' });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function openEdit(appointment: Appointment) {
+    setEditTarget(appointment);
+    setEditDate(appointment.date);
+    setEditTime(appointment.time);
+    setEditNote(appointment.note ?? '');
+    setEditSeries(false);
+  }
+
+  async function saveEdit() {
+    if (!editTarget) return;
+    setBusyId(editTarget.id);
+    try {
+      await rescheduleAppointment(editTarget.id, {
+        date: editDate,
+        time: editTime,
+        note: editNote,
+        ...(editSeries ? { applyToSeries: true } : {}),
+      });
+      await refresh();
+      setNotice({
+        tone: 'success',
+        message: 'Cita ajustada correctamente.',
+      });
+      setEditTarget(null);
+    } catch (error) {
+      setNotice({
+        tone: 'danger',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'No se pudo ajustar la cita.',
+      });
     } finally {
       setBusyId(null);
     }
@@ -395,11 +446,22 @@ export default function AppointmentsBoard() {
                         <p className="text-xs text-slate-500">
                           {appointment.specialty}
                         </p>
+                        {appointment.recurrence !== 'none' ? (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-600/15 ring-inset">
+                            <Repeat className="h-3 w-3" />
+                            {recurrenceLabel(appointment.recurrence)}
+                          </span>
+                        ) : null}
                       </td>
                       <td className="max-w-56 px-4 py-3.5">
                         <p className="truncate text-xs text-slate-500">
                           {appointment.note || 'Sin nota'}
                         </p>
+                        {appointment.createdByName ? (
+                          <p className="truncate text-[10px] text-slate-400">
+                            Registró: {appointment.createdByName}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3.5">
                         <Badge tone={meta.tone} dot>
@@ -420,6 +482,19 @@ export default function AppointmentsBoard() {
                               <Check className="h-3.5 w-3.5" />
                               {action.label}
                               <ChevronRight className="h-3.5 w-3.5 opacity-50" />
+                            </Button>
+                          ) : null}
+
+                          {canAdjust ? (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title="Ajustar cita"
+                              aria-label="Ajustar cita"
+                              onClick={() => openEdit(appointment)}
+                              disabled={busyId === appointment.id}
+                            >
+                              <Pencil className="h-4 w-4 text-slate-500" />
                             </Button>
                           ) : null}
 
@@ -474,6 +549,81 @@ export default function AppointmentsBoard() {
           <span>Los turnos se ordenan por hora de atención</span>
         </div>
       </Card>
+
+      <Modal
+        open={!!editTarget}
+        onClose={() => setEditTarget(null)}
+        title="Ajustar cita"
+        description="Puedes reprogramar la cita o corregir la nota."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => void saveEdit()}
+              loading={busyId === editTarget?.id}
+            >
+              Guardar cambios
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Fecha" htmlFor="edit-date" required>
+              <Input
+                id="edit-date"
+                type="date"
+                value={editDate}
+                onChange={(event) => setEditDate(event.target.value)}
+              />
+            </Field>
+            <Field label="Hora" htmlFor="edit-time" required>
+              <Input
+                id="edit-time"
+                type="time"
+                value={editTime}
+                onChange={(event) => setEditTime(event.target.value)}
+              />
+            </Field>
+          </div>
+
+          <Field label="Nota" htmlFor="edit-note">
+            <Textarea
+              id="edit-note"
+              value={editNote}
+              onChange={(event) => setEditNote(event.target.value)}
+              placeholder="Motivo de la consulta o indicaciones."
+            />
+          </Field>
+
+          {editTarget?.seriesId ? (
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <input
+                type="checkbox"
+                checked={editSeries}
+                onChange={(event) => setEditSeries(event.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+              />
+              <span>
+                <span className="block text-sm font-semibold text-slate-700">
+                  Aplicar a toda la serie
+                </span>
+                <span className="block text-xs text-slate-500">
+                  Desplaza todas las citas periódicas la misma cantidad de días y
+                  actualiza la hora.
+                </span>
+              </span>
+            </label>
+          ) : null}
+
+          <Alert tone="info">
+            Los pacientes del día están limitados por la configuración de la
+            clínica.
+          </Alert>
+        </div>
+      </Modal>
 
       <AppointmentForm
         open={formOpen}

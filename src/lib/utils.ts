@@ -1,8 +1,11 @@
 import type {
   AppointmentStatus,
   BadgeTone,
-  DoctorAvailability,
+  CiType,
+  Permission,
+  Recurrence,
   Role,
+  User,
 } from './types';
 
 export function cn(
@@ -96,7 +99,7 @@ export const ROLE_META: Record<
   Role,
   { label: string; short: string; tone: BadgeTone }
 > = {
-  admin: { label: 'Historias Médicas', short: 'Admin', tone: 'violet' },
+  admin: { label: 'Administración', short: 'Admin', tone: 'violet' },
   doctor: { label: 'Doctor', short: 'Doctor', tone: 'sky' },
   recepcion: { label: 'Recepción', short: 'Recepción', tone: 'emerald' },
 };
@@ -106,29 +109,161 @@ export const APPOINTMENT_STATUS: Record<
   { label: string; tone: BadgeTone }
 > = {
   pendiente: { label: 'Pendiente', tone: 'amber' },
-  confirmada: { label: 'Confirmada', tone: 'sky' },
+  confirmada: { label: 'Presente', tone: 'sky' },
   en_sala: { label: 'En sala', tone: 'brand' },
   atendida: { label: 'Atendida', tone: 'emerald' },
   cancelada: { label: 'Cancelada', tone: 'rose' },
   no_asistio: { label: 'No asistió', tone: 'slate' },
 };
 
-export const DOCTOR_AVAILABILITY: Record<
-  DoctorAvailability,
-  { label: string; tone: BadgeTone; dot: string }
-> = {
-  disponible: {
-    label: 'Disponible',
-    tone: 'emerald',
-    dot: 'bg-emerald-500',
-  },
-  en_consulta: {
-    label: 'En consulta',
-    tone: 'amber',
-    dot: 'bg-amber-500',
-  },
-  ausente: { label: 'Ausente', tone: 'slate', dot: 'bg-slate-400' },
+export const DOCTOR_STATUS_META = {
+  available: { label: 'Disponible', tone: 'emerald' as BadgeTone, dot: 'bg-emerald-500' },
+  consultation: { label: 'En consulta', tone: 'amber' as BadgeTone, dot: 'bg-amber-500' },
 };
+
+export function doctorStatusMeta(inConsultation: boolean) {
+  return inConsultation ? DOCTOR_STATUS_META.consultation : DOCTOR_STATUS_META.available;
+}
+
+export const CI_TYPES: ReadonlyArray<{
+  value: CiType;
+  short: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'V',
+    short: 'V',
+    label: 'Venezolano',
+    description: 'Cédula de identidad venezolana',
+  },
+  {
+    value: 'E',
+    short: 'E',
+    label: 'Extranjero',
+    description: 'Cédula de extranjero residente',
+  },
+  {
+    value: 'J',
+    short: 'J',
+    label: 'Jurídico',
+    description: 'Registro de información fiscal',
+  },
+  {
+    value: 'P',
+    short: 'P',
+    label: 'Pasaporte',
+    description: 'Documento de viaje',
+  },
+  {
+    value: 'NP',
+    short: 'NP',
+    label: 'No posee',
+    description: 'Sin documento de identidad',
+  },
+];
+
+export function ciTypeLabel(value?: CiType | null): string {
+  return CI_TYPES.find((type) => type.value === value)?.label ?? 'Venezolano';
+}
+
+export function formatCi(
+  ciType: CiType | null | undefined,
+  ci: string | null | undefined,
+): string {
+  if (ciType === 'NP' || !ci) return 'NP';
+  const clean = ci.trim();
+  if (/^[A-Za-z]-?/.test(clean)) return clean.toUpperCase();
+  return `${ciType ?? 'V'}-${clean}`;
+}
+
+export const RECURRENCE_OPTIONS: ReadonlyArray<{
+  value: Recurrence;
+  label: string;
+}> = [
+  { value: 'none', label: 'Cita única' },
+  { value: 'daily', label: 'Diaria' },
+  { value: 'weekly', label: 'Semanal' },
+  { value: 'biweekly', label: 'Quincenal' },
+  { value: 'monthly', label: 'Mensual' },
+];
+
+export function recurrenceLabel(value?: Recurrence | null): string {
+  return (
+    RECURRENCE_OPTIONS.find((option) => option.value === value)?.label ??
+    'Cita única'
+  );
+}
+
+export const PERMISSIONS: ReadonlyArray<{
+  value: Permission;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'patients.create',
+    label: 'Registrar pacientes',
+    description: 'Crear nuevas historias en el sistema.',
+  },
+  {
+    value: 'patients.viewAll',
+    label: 'Ver todos los pacientes',
+    description: 'Consultar historias de cualquier fecha.',
+  },
+  {
+    value: 'patients.delete',
+    label: 'Eliminar pacientes',
+    description: 'Borrar historias definitivamente.',
+  },
+  {
+    value: 'appointments.create',
+    label: 'Registrar citas',
+    description: 'Agendar citas y series periódicas.',
+  },
+  {
+    value: 'appointments.manage',
+    label: 'Gestionar citas',
+    description: 'Cambiar estado y orden de la cola.',
+  },
+  {
+    value: 'appointments.delete',
+    label: 'Eliminar citas',
+    description: 'Borrar citas de la agenda.',
+  },
+  {
+    value: 'users.manage',
+    label: 'Administrar cuentas',
+    description: 'Crear y editar cuentas del personal.',
+  },
+  {
+    value: 'settings.manage',
+    label: 'Configuración',
+    description: 'Cambiar límites y especialidades.',
+  },
+  {
+    value: 'reception.checkin',
+    label: 'Confirmar llegada',
+    description: 'Buscar por cédula y marcar presente.',
+  },
+  {
+    value: 'doctors.manage',
+    label: 'Disponibilidad médica',
+    description: 'Cambiar el estado de consulta.',
+  },
+];
+
+export function permissionLabel(value: Permission): string {
+  return PERMISSIONS.find((item) => item.value === value)?.label ?? value;
+}
+
+export function hasPermission(
+  user: User | null,
+  permission: Permission,
+): boolean {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  return user.permissions?.includes(permission) ?? false;
+}
 
 export const AREAS = [
   'Medicina General',
@@ -137,6 +272,8 @@ export const AREAS = [
   'Ginecología',
   'Odontología',
   'Dermatología',
+  'Oftalmología',
+  'Traumatología',
   'Laboratorio',
   'Otra',
 ] as const;
@@ -148,6 +285,9 @@ export const SPECIALTIES = [
   'Ginecología',
   'Odontología',
   'Dermatología',
+  'Oftalmología',
+  'Traumatología',
+  'Laboratorio',
 ] as const;
 
 export function isActiveStatus(status: AppointmentStatus): boolean {

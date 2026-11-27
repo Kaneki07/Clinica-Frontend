@@ -1,16 +1,24 @@
 import { api } from '../../lib/api';
-import type { Role, User } from '../../lib/types';
+import type { Permission, Role, User } from '../../lib/types';
 
 export interface UserInput {
   ci: string;
   name: string;
   lastName: string;
   email: string;
-  role: Extract<Role, 'doctor' | 'recepcion'>;
+  role: Extract<Role, 'admin' | 'doctor' | 'recepcion'>;
   specialty?: string;
   area?: string;
   phone?: string;
   password: string;
+  permissions?: Permission[];
+  patientLimit?: number | null;
+}
+
+export interface UserUpdateInput {
+  active?: boolean;
+  permissions?: Permission[];
+  patientLimit?: number | null;
 }
 
 export async function listUsers(): Promise<User[]> {
@@ -30,4 +38,11 @@ export async function setUserActive(
   active: boolean,
 ): Promise<void> {
   await api.patch<void>(`/users/${id}`, { active });
+}
+
+export async function updateUser(
+  id: string,
+  input: UserUpdateInput,
+): Promise<void> {
+  await api.patch<void>(`/users/${id}`, input);
 }

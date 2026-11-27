@@ -19,27 +19,46 @@ import {
   SearchInput,
   Select,
 } from '../../components/ui';
-import { AREAS, calcAge, formatDate, pluralize } from '../../lib/utils';
+import {
+  AREAS,
+  SPECIALTIES,
+  calcAge,
+  formatCi,
+  formatDate,
+  hasPermission,
+  pluralize,
+} from '../../lib/utils';
 import type { Patient } from '../../lib/types';
-import { hasRole, useSession } from '../auth/session';
+import { useSession } from '../auth/session';
+import { listSpecialties } from '../specialties/service';
 import { listPatients } from './service';
 import PatientForm from './PatientForm';
 
 export default function PatientsManager() {
   const { user } = useSession();
-  const canRegister = hasRole(user, ['admin', 'recepcion']);
+  const canRegister = hasPermission(user, 'patients.create');
 
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [specialties, setSpecialties] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [area, setArea] = useState('todas');
   const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function refresh() {
     setLoading(true);
+    setError(null);
     try {
-      setPatients(await listPatients());
+      const [nextPatients, nextSpecialties] = await Promise.all([
+        listPatients(),
+        listSpecialties().catch(() => []),
+      ]);
+      setPatients(nextPatients);
+      setSpecialties(nextSpecialties.map((specialty) => specialty.name));
+    } catch {
+      setError('No se pudieron cargar los pacientes.');
     } finally {
       setLoading(false);
     }
@@ -54,6 +73,11 @@ export default function PatientsManager() {
     const timer = window.setTimeout(() => setNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  const areaOptions = useMemo(() => {
+    const options = specialties.length > 0 ? specialties : [...SPECIALTIES];
+    return [...new Set([...options, ...AREAS])];
+  }, [specialties]);
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -93,18 +117,26 @@ export default function PatientsManager() {
       </div>
 
       {notice ? <Alert tone="success">{notice}</Alert> : null}
+      {error ? <Alert tone="danger">{error}</Alert> : null}
 
       {!canRegister ? (
         <Alert tone="info">
-          Tu rol es de solo lectura en este módulo. La recepción o Historias
-          Médicas pueden registrar nuevos pacientes.
+          Tu cuenta no tiene el permiso para registrar pacientes. Un
+          administrador puede habilitarlo en Cuentas y roles.
+        </Alert>
+      ) : null}
+
+      {user?.role === 'recepcion' ? (
+        <Alert tone="warning">
+          Recepción solo visualiza los pacientes con citas registradas para el
+          día de hoy.
         </Alert>
       ) : null}
 
       <Card>
         <CardHeader
           title="Pacientes"
-          description="Cédula, área y datos de contacto."
+          description="Cédula, área, contacto y responsable del registro."
           icon={<Users className="h-4 w-4" />}
           action={
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
@@ -121,7 +153,7 @@ export default function PatientsManager() {
                 aria-label="Filtrar por área"
               >
                 <option value="todas">Todas las áreas</option>
-                {AREAS.map((option) => (
+                {areaOptions.map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>
@@ -155,7 +187,7 @@ export default function PatientsManager() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-100 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                   <th className="px-5 py-3 sm:px-6">Paciente</th>
@@ -163,6 +195,7 @@ export default function PatientsManager() {
                   <th className="px-4 py-3">Área</th>
                   <th className="px-4 py-3">Edad</th>
                   <th className="px-4 py-3">Contacto</th>
+                  <th className="px-4 py-3">Registrado por</th>
                   <th className="px-5 py-3 sm:px-6">Registro</th>
                 </tr>
               </thead>
@@ -200,14 +233,14 @@ export default function PatientsManager() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
-                        {patient.ci ? (
-                          <span className="font-mono text-xs text-slate-700">
-                            {patient.ci}
-                          </span>
-                        ) : (
+                        {patient.ciType === 'NP' || !patient.ci ? (
                           <Badge tone="amber" dot>
-                            Sin cédula
+                            NP · No posee
                           </Badge>
+                        ) : (
+                          <span className="font-mono text-xs text-slate-700">
+                            {formatCi(patient.ciType, patient.ci)}
+                          </span>
                         )}
                       </td>
                       <td className="px-4 py-3.5">
@@ -229,6 +262,12 @@ export default function PatientsManager() {
                         ) : (
                           <span className="text-xs text-slate-400">—</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                          <UserRound className="h-3.5 w-3.5 text-slate-400" />
+                          {patient.registeredByName ?? 'Sistema'}
+                        </span>
                       </td>
                       <td className="px-5 py-3.5 sm:px-6">
                         <div className="flex items-center gap-2">
@@ -264,6 +303,7 @@ export default function PatientsManager() {
       <PatientForm
         open={formOpen}
         onClose={() => setFormOpen(false)}
+        specialties={specialties}
         onCreated={(patient) => {
           setPatients((current) => [patient, ...current]);
           setNotice(

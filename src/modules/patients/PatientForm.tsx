@@ -1,33 +1,49 @@
 import { useState, type SyntheticEvent } from 'react';
 import { Alert, Button, Field, Input, Modal, Select } from '../../components/ui';
-import { AREAS, calcAge, todayISO } from '../../lib/utils';
-import type { Patient } from '../../lib/types';
+import {
+  AREAS,
+  CI_TYPES,
+  SPECIALTIES,
+  calcAge,
+  todayISO,
+} from '../../lib/utils';
+import type { CiType, Patient } from '../../lib/types';
 import { createPatient } from './service';
 
 interface Props {
   open: boolean;
   onClose: () => void;
   onCreated: (patient: Patient) => void;
+  specialties?: string[];
 }
 
 const emptyForm = {
   ci: '',
+  ciType: 'V' as CiType,
   name: '',
   lastName: '',
   birthDate: '',
   area: 'Medicina General',
   phone: '',
   isMinor: false,
-  hasNoCi: false,
   guardianName: '',
   guardianCi: '',
 };
 
-export default function PatientForm({ open, onClose, onCreated }: Props) {
+export default function PatientForm({
+  open,
+  onClose,
+  onCreated,
+  specialties,
+}: Props) {
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const areaOptions =
+    specialties && specialties.length > 0 ? specialties : [...SPECIALTIES, ...AREAS.slice(SPECIALTIES.length)];
+  const uniqueAreas = [...new Set(areaOptions)];
 
   function update<K extends keyof typeof form>(
     key: K,
@@ -61,8 +77,9 @@ export default function PatientForm({ open, onClose, onCreated }: Props) {
     if (!form.lastName.trim())
       nextErrors.lastName = 'El apellido es obligatorio.';
     if (!form.area) nextErrors.area = 'Selecciona un área.';
-    if (!form.hasNoCi && !form.ci.trim()) {
-      nextErrors.ci = 'La cédula es obligatoria. Marca "Sin cédula" si aplica.';
+    if (form.ciType !== 'NP' && !form.ci.trim()) {
+      nextErrors.ci =
+        'Ingresa el número de cédula o selecciona "NP — No posee".';
     }
     if (form.isMinor && !form.guardianName.trim()) {
       nextErrors.guardianName = 'Indica el nombre del representante.';
@@ -76,7 +93,8 @@ export default function PatientForm({ open, onClose, onCreated }: Props) {
     setSaving(true);
     try {
       const patient = await createPatient({
-        ci: form.hasNoCi ? undefined : form.ci,
+        ci: form.ciType === 'NP' ? undefined : form.ci,
+        ciType: form.ciType,
         name: form.name,
         lastName: form.lastName,
         birthDate: form.birthDate || undefined,
@@ -127,41 +145,22 @@ export default function PatientForm({ open, onClose, onCreated }: Props) {
       }
     >
       <form id="patient-form" onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-start gap-3 rounded-lg p-1">
-            <input
-              type="checkbox"
-              checked={form.hasNoCi}
-              onChange={(event) => update('hasNoCi', event.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-            />
-            <span>
-              <span className="block text-sm font-semibold text-slate-700">
-                Paciente sin cédula
-              </span>
-              <span className="block text-xs text-slate-500">
-                Casos especiales o historias sin documento. La cédula queda
-                opcional.
-              </span>
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+          <input
+            type="checkbox"
+            checked={form.isMinor}
+            onChange={(event) => update('isMinor', event.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-slate-700">
+              Menor de edad
             </span>
-          </label>
-          <label className="flex cursor-pointer items-start gap-3 rounded-lg p-1">
-            <input
-              type="checkbox"
-              checked={form.isMinor}
-              onChange={(event) => update('isMinor', event.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-            />
-            <span>
-              <span className="block text-sm font-semibold text-slate-700">
-                Menor de edad
-              </span>
-              <span className="block text-xs text-slate-500">
-                Se registran los datos del representante.
-              </span>
+            <span className="block text-xs text-slate-500">
+              Se registran los datos del representante.
             </span>
-          </label>
-        </div>
+          </span>
+        </label>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nombre" htmlFor="patient-name" required error={errors.name}>
@@ -190,22 +189,45 @@ export default function PatientForm({ open, onClose, onCreated }: Props) {
           </Field>
 
           <Field
-            label="Cédula"
+            label="Tipo de cédula"
+            htmlFor="patient-ci-type"
+            required
+            hint="Selecciona el documento que presenta el paciente."
+          >
+            <Select
+              id="patient-ci-type"
+              value={form.ciType}
+              onChange={(event) => {
+                update('ciType', event.target.value as CiType);
+                if (event.target.value === 'NP') update('ci', '');
+              }}
+            >
+              {CI_TYPES.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.short} — {type.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field
+            label="Número de cédula"
             htmlFor="patient-ci"
-            required={!form.hasNoCi}
+            required={form.ciType !== 'NP'}
             error={errors.ci}
             hint={
-              form.hasNoCi
-                ? 'Paciente registrado sin documento de identidad.'
-                : undefined
+              form.ciType === 'NP'
+                ? 'Paciente sin documento de identidad.'
+                : 'Solo números, sin puntos ni guiones.'
             }
           >
             <Input
               id="patient-ci"
               value={form.ci}
               onChange={(event) => update('ci', event.target.value)}
-              placeholder="V-12345678"
+              placeholder={form.ciType === 'NP' ? 'No aplica' : '12345678'}
               inputMode="numeric"
+              disabled={form.ciType === 'NP'}
               invalid={!!errors.ci}
             />
           </Field>
@@ -231,7 +253,7 @@ export default function PatientForm({ open, onClose, onCreated }: Props) {
               onChange={(event) => update('area', event.target.value)}
               invalid={!!errors.area}
             >
-              {AREAS.map((area) => (
+              {uniqueAreas.map((area) => (
                 <option key={area} value={area}>
                   {area}
                 </option>

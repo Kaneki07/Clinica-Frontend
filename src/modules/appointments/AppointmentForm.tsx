@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState, type SyntheticEvent } from 'react';
 import { Alert, Button, Field, Input, Modal, Select, Textarea } from '../../components/ui';
-import { calcAge, todayISO } from '../../lib/utils';
-import type { Patient, User } from '../../lib/types';
+import {
+  RECURRENCE_OPTIONS,
+  calcAge,
+  todayISO,
+} from '../../lib/utils';
+import type { Patient, Recurrence, User } from '../../lib/types';
 import { createAppointment } from './service';
 
 interface Props {
@@ -24,6 +28,9 @@ export default function AppointmentForm({
   const [date, setDate] = useState(todayISO());
   const [time, setTime] = useState('09:00');
   const [note, setNote] = useState('');
+  const [recurrence, setRecurrence] = useState<Recurrence>('none');
+  const [recurrenceCount, setRecurrenceCount] = useState(4);
+  const [recurrenceEnd, setRecurrenceEnd] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -44,6 +51,9 @@ export default function AppointmentForm({
     setDoctorId('');
     setTime('09:00');
     setNote('');
+    setRecurrence('none');
+    setRecurrenceCount(4);
+    setRecurrenceEnd('');
     setErrors({});
     setSubmitError(null);
   }, [open]);
@@ -72,6 +82,12 @@ export default function AppointmentForm({
         date,
         time,
         note,
+        recurrence,
+        ...(recurrence !== 'none'
+          ? recurrenceEnd
+            ? { recurrenceEnd }
+            : { recurrenceCount: Number(recurrenceCount) || 1 }
+          : {}),
       });
       onCreated();
       onClose();
@@ -194,6 +210,70 @@ export default function AppointmentForm({
               invalid={!!errors.time}
             />
           </Field>
+        </div>
+
+        <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-3">
+          <Field
+            label="Periodicidad"
+            htmlFor="appointment-recurrence"
+            hint="Permite crear una serie de citas ajustable."
+          >
+            <Select
+              id="appointment-recurrence"
+              value={recurrence}
+              onChange={(event) =>
+                setRecurrence(event.target.value as Recurrence)
+              }
+            >
+              {RECURRENCE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          {recurrence !== 'none' ? (
+            <>
+              <Field
+                label="Cantidad de citas"
+                htmlFor="appointment-recurrence-count"
+                hint="Incluye la primera cita."
+              >
+                <Input
+                  id="appointment-recurrence-count"
+                  type="number"
+                  min={1}
+                  max={52}
+                  value={recurrenceCount}
+                  onChange={(event) =>
+                    setRecurrenceCount(Number(event.target.value))
+                  }
+                />
+              </Field>
+
+              <Field
+                label="Hasta (opcional)"
+                htmlFor="appointment-recurrence-end"
+                hint="Fecha límite de la serie."
+              >
+                <Input
+                  id="appointment-recurrence-end"
+                  type="date"
+                  min={date}
+                  value={recurrenceEnd}
+                  onChange={(event) => setRecurrenceEnd(event.target.value)}
+                />
+              </Field>
+            </>
+          ) : (
+            <div className="sm:col-span-2 sm:self-end">
+              <p className="rounded-lg bg-white px-3 py-2 text-xs text-slate-500 ring-1 ring-slate-200 ring-inset">
+                Cita única. Puedes convertirla en periódica seleccionando una
+                frecuencia.
+              </p>
+            </div>
+          )}
         </div>
 
         <Field

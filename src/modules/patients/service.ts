@@ -1,8 +1,9 @@
 import { api } from '../../lib/api';
-import type { Patient } from '../../lib/types';
+import type { CiType, Patient } from '../../lib/types';
 
 export interface PatientInput {
   ci?: string;
+  ciType: CiType;
   name: string;
   lastName: string;
   birthDate?: string;
@@ -19,7 +20,8 @@ export async function listPatients(): Promise<Patient[]> {
 
 export async function createPatient(input: PatientInput): Promise<Patient> {
   return api.post<Patient>('/patients', {
-    ci: input.ci?.trim() || undefined,
+    ci: input.ciType === 'NP' ? undefined : input.ci?.trim() || undefined,
+    ciType: input.ciType,
     name: input.name.trim(),
     lastName: input.lastName.trim(),
     birthDate: input.birthDate || undefined,

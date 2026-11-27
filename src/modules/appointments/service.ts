@@ -1,5 +1,9 @@
 import { api } from '../../lib/api';
-import type { Appointment, AppointmentStatus } from '../../lib/types';
+import type {
+  Appointment,
+  AppointmentStatus,
+  Recurrence,
+} from '../../lib/types';
 
 export interface AppointmentInput {
   patientId: string;
@@ -8,6 +12,18 @@ export interface AppointmentInput {
   date: string;
   time: string;
   note?: string;
+  recurrence?: Recurrence;
+  recurrenceCount?: number;
+  recurrenceEnd?: string;
+}
+
+export interface RescheduleInput {
+  date?: string;
+  time?: string;
+  doctorId?: string;
+  note?: string;
+  specialty?: string;
+  applyToSeries?: boolean;
 }
 
 export async function listAppointments(): Promise<Appointment[]> {
@@ -27,8 +43,20 @@ export async function updateAppointmentStatus(
   await api.patch<void>(`/appointments/${id}`, { status });
 }
 
-export async function deleteAppointment(id: string): Promise<void> {
-  await api.delete<void>(`/appointments/${id}`);
+export async function rescheduleAppointment(
+  id: string,
+  input: RescheduleInput,
+): Promise<void> {
+  await api.patch<void>(`/appointments/${id}`, input);
+}
+
+export async function deleteAppointment(
+  id: string,
+  scope: 'single' | 'series' = 'single',
+): Promise<void> {
+  await api.delete<void>(
+    `/appointments/${id}${scope === 'series' ? '?scope=series' : ''}`,
+  );
 }
 
 export async function moveAppointment(

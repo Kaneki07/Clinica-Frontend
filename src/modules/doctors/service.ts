@@ -1,5 +1,5 @@
 import { api } from '../../lib/api';
-import type { DoctorAvailability, DoctorStatus } from '../../lib/types';
+import type { DoctorStatus } from '../../lib/types';
 
 export async function listDoctorStatuses(): Promise<DoctorStatus[]> {
   return api.get<DoctorStatus[]>('/doctors/status');
@@ -7,7 +7,7 @@ export async function listDoctorStatuses(): Promise<DoctorStatus[]> {
 
 export async function setDoctorStatus(
   doctorId: string,
-  status: DoctorAvailability,
+  inConsultation: boolean,
 ): Promise<void> {
-  await api.patch<void>(`/doctors/${doctorId}/status`, { status });
+  await api.patch<void>(`/doctors/${doctorId}/status`, { inConsultation });
 }
