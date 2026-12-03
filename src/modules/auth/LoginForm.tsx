@@ -111,7 +111,7 @@ export default function LoginForm() {
     setLoading(true);
 
     try {
-      const response = await login({ email, password });
+      const response = await login({ email, password, role });
       window.localStorage.removeItem('clinica.logged-out-at');
       setSession(response.user, response.token);
       window.location.href = response.user.mustChangePassword

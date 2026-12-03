@@ -1,6 +1,7 @@
 import { api } from '../../lib/api';
 import type {
   RecoveryRequest,
+  Role,
   Session,
   SetupAccountInput,
   SetupResult,
@@ -11,6 +12,7 @@ import type {
 export interface LoginInput {
   email: string;
   password: string;
+  role?: Role;
 }
 
 export async function login(
