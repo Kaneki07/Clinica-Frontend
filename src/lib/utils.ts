@@ -234,6 +234,11 @@ export const PERMISSIONS: ReadonlyArray<{
     description: 'Borrar citas de la agenda.',
   },
   {
+    value: 'appointments.saturday',
+    label: 'Agendar los sábados',
+    description: 'Habilitar citas los sábados fuera de la jornada habitual.',
+  },
+  {
     value: 'users.manage',
     label: 'Administrar cuentas',
     description: 'Crear y editar cuentas del personal.',

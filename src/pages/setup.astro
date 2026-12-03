@@ -1,0 +1,36 @@
+---
+import Layout from '../layouts/Layout.astro';
+import SetupWizard from '../modules/auth/SetupWizard';
+---
+
+<Layout bare title="Configuración inicial">
+  <div class="flex min-h-screen items-center justify-center bg-slate-50 px-5 py-10">
+    <div class="w-full max-w-2xl">
+      <div class="mb-7 flex items-center gap-3">
+        <img
+          src="/logoClinica.jpeg"
+          alt="Logo Clínica Dr. Francisco Hidalgo"
+          class="h-14 w-auto rounded-xl bg-white p-1 shadow"
+        />
+        <div>
+          <p class="font-display text-sm font-semibold text-slate-900">
+            Clínica Dr. Francisco Hidalgo
+          </p>
+          <p
+            class="text-[10px] font-semibold tracking-wide text-brand-700 uppercase"
+          >
+            Historias Médicas
+          </p>
+        </div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        <SetupWizard client:load />
+      </div>
+
+      <p class="mt-6 text-center text-[11px] text-slate-400">
+        <a class="hover:underline" href="/">Volver al inicio de sesión</a>
+      </p>
+    </div>
+  </div>
+</Layout>

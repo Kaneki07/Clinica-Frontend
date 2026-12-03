@@ -44,19 +44,28 @@ Abre `http://localhost:4321`.
 
 ### 3. Iniciar sesión
 
-La base arranca sin datos demo. Solo existe la cuenta administrativa creada por
-el seed del backend:
+La base arranca sin datos demo ni cuentas privilegiadas. Al abrir la aplicación,
+entra a **Configuración inicial** (`/setup`) y crea el jefe del departamento y,
+opcionalmente, el administrador. Esas contraseñas no se guardan en `.env` ni en
+la consola del servidor:
 
-```text
-Correo:     admin@clinica.hidalgo
-Contraseña: Admin1234!
-```
+- El asistente solo funciona mientras no exista ninguna cuenta `jefe` o `admin`;
+  luego queda bloqueado.
+- Al finalizar se muestran los códigos de recuperación de cada cuenta. Guárdalos
+  en un lugar seguro: no se envían por correo ni se vuelven a mostrar.
+- Desde **Cuentas y roles** el jefe crea las cuentas de doctores y recepción, y
+  puede generar códigos de recuperación y contraseñas temporales.
 
-Desde **Cuentas y roles** puedes crear las cuentas de doctores y recepción.
-Después podrás registrar pacientes y citas.
+### Recuperación de contraseña sin correo
 
-> Las credenciales del seed se configuran en `Clinica-Backend/.env` con
-> `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, etc.
+1. **Con código:** el usuario entra a *Olvidé mi contraseña*, ingresa su correo,
+   su código de recuperación y define una nueva contraseña.
+2. **Sin código:** registra una solicitud. El jefe la ve en *Cuentas y roles*,
+   la aprueba y le entrega en persona una contraseña temporal. La cuenta deberá
+   cambiarla al iniciar sesión.
+
+Las solicitudes, la rotación del código y el bloqueo de sesiones anteriores se
+gestionan en el backend; no se envía ningún código por correo.
 
 ## Scripts
 
@@ -164,6 +173,13 @@ CORS_ORIGIN="http://localhost:4321"
 | POST   | `/auth/login`                 | Iniciar sesión                    |
 | POST   | `/auth/logout`                | Cerrar sesión                     |
 | GET    | `/auth/me`                    | Validar sesión                    |
+| GET    | `/auth/setup/status`          | Saber si falta la configuración   |
+| POST   | `/auth/setup`                 | Crear jefe y administrador        |
+| POST   | `/auth/recover`               | Recuperar con código              |
+| POST   | `/auth/recovery-requests`     | Solicitar restablecimiento        |
+| GET    | `/auth/recovery-requests`     | Ver solicitudes (jefe)            |
+| PATCH  | `/auth/recovery-requests/:id` | Aprobar/rechazar solicitud (jefe) |
+| POST   | `/auth/change-password`       | Cambiar contraseña temporal       |
 | GET    | `/patients`                   | Listar pacientes                  |
 | POST   | `/patients`                   | Registrar paciente                |
 | GET    | `/appointments`               | Listar citas                      |

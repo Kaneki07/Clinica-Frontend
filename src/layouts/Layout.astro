@@ -96,6 +96,13 @@ const apiBaseUrl = (
             window.location.replace('/');
             return;
           }
+          if (
+            session.user.mustChangePassword &&
+            window.location.pathname !== '/cambiar-contrasena'
+          ) {
+            window.location.replace('/cambiar-contrasena');
+            return;
+          }
           if (required.length && required.indexOf(session.user.role) === -1) {
             window.location.replace('/dashboard');
             return;

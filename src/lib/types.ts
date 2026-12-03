@@ -7,6 +7,7 @@ export type Permission =
   | 'appointments.create'
   | 'appointments.manage'
   | 'appointments.delete'
+  | 'appointments.saturday'
   | 'users.manage'
   | 'settings.manage'
   | 'reception.checkin'
@@ -42,7 +43,8 @@ export interface User {
   permissions: Permission[];
   patientLimit?: number | null;
   workDays: string[];
-  passwordView?: string;
+  mustChangePassword: boolean;
+  recoveryCode?: string;
   createdAt: string;
 }
 
@@ -124,6 +126,46 @@ export interface Session {
   user: User;
   loginAt: string;
   token?: string;
+}
+
+export interface SetupStatus {
+  required: boolean;
+  jefeExists: boolean;
+  adminExists: boolean;
+}
+
+export interface SetupAccountInput {
+  ci: string;
+  name: string;
+  lastName: string;
+  email: string;
+  password: string;
+  phone?: string;
+  area?: string;
+}
+
+export interface SetupResult {
+  user: User;
+  token: string;
+  accounts: {
+    jefe: User & { recoveryCode: string };
+    admin: (User & { recoveryCode: string }) | null;
+  };
+}
+
+export interface RecoveryRequest {
+  id: string;
+  status: 'pending' | 'resolved' | 'rejected';
+  note?: string;
+  createdAt: string;
+  user: {
+    id: string;
+    name: string;
+    lastName: string;
+    email: string;
+    ci: string;
+    role: Role;
+  };
 }
 
 export type BadgeTone =

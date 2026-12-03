@@ -4,6 +4,7 @@ import {
   RECURRENCE_OPTIONS,
   calcAge,
   formatWorkDays,
+  hasPermission,
   isPrivileged,
   todayISO,
   workDayKey,
@@ -29,6 +30,7 @@ export default function AppointmentForm({
 }: Props) {
   const { user } = useSession();
   const canOverrideWorkDays = isPrivileged(user);
+  const canScheduleSaturday = hasPermission(user, 'appointments.saturday');
   const [patientId, setPatientId] = useState('');
   const [doctorId, setDoctorId] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -51,11 +53,13 @@ export default function AppointmentForm({
   );
   const doctorWorkDays = selectedDoctor?.workDays ?? [];
   const selectedDay = workDayKey(date);
+  const saturdayAllowed = selectedDay !== 'sat' || canScheduleSaturday;
   const dateAllowed =
-    !selectedDoctor ||
-    canOverrideWorkDays ||
-    doctorWorkDays.length === 0 ||
-    (selectedDay ? doctorWorkDays.includes(selectedDay) : true);
+    saturdayAllowed &&
+    (!selectedDoctor ||
+      canOverrideWorkDays ||
+      doctorWorkDays.length === 0 ||
+      (selectedDay ? doctorWorkDays.includes(selectedDay) : true));
 
   useEffect(() => {
     if (!open) return;
@@ -80,7 +84,10 @@ export default function AppointmentForm({
     if (!doctorId) nextErrors.doctorId = 'Selecciona un doctor.';
     if (!date) nextErrors.date = 'Selecciona una fecha.';
     if (!time) nextErrors.time = 'Selecciona una hora.';
-    if (!dateAllowed) {
+    if (!saturdayAllowed) {
+      nextErrors.date =
+        'Los sábados requieren autorización del jefe del departamento.';
+    } else if (!dateAllowed) {
       nextErrors.date = `El doctor solo atiende: ${formatWorkDays(
         doctorWorkDays,
       )}.`;
@@ -218,10 +225,16 @@ export default function AppointmentForm({
               selectedDoctor
                 ? `Días de trabajo: ${formatWorkDays(doctorWorkDays)}${
                     canOverrideWorkDays
-                      ? ' · Puedes ignorar esta condición como jefe.'
+                      ? ' — Puedes ignorar esta condición como jefe.'
                       : ''
+                  }${
+                    canScheduleSaturday
+                      ? ''
+                      : ' Los sábados requieren autorización.'
                   }`
-                : undefined
+                : canScheduleSaturday
+                  ? undefined
+                  : 'Los sábados requieren autorización.'
             }
           >
             <Input

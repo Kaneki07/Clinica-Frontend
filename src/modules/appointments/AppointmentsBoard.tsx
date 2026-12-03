@@ -31,6 +31,7 @@ import {
   pluralize,
   recurrenceLabel,
   todayISO,
+  workDayKey,
 } from '../../lib/utils';
 import type {
   Appointment,
@@ -69,8 +70,10 @@ export default function AppointmentsBoard() {
   const [editTime, setEditTime] = useState('');
   const [editNote, setEditNote] = useState('');
   const [editSeries, setEditSeries] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const canCreate = hasPermission(user, 'appointments.create');
+  const canScheduleSaturday = hasPermission(user, 'appointments.saturday');
   const canAdjust =
     hasPermission(user, 'appointments.manage') && user?.role !== 'doctor';
   const canDelete = hasPermission(user, 'appointments.delete');
@@ -189,10 +192,20 @@ export default function AppointmentsBoard() {
     setEditTime(appointment.time);
     setEditNote(appointment.note ?? '');
     setEditSeries(false);
+    setEditError(null);
   }
 
   async function saveEdit() {
     if (!editTarget) return;
+
+    if (workDayKey(editDate) === 'sat' && !canScheduleSaturday) {
+      setEditError(
+        'Los sábados requieren autorización del jefe del departamento.',
+      );
+      return;
+    }
+
+    setEditError(null);
     setBusyId(editTarget.id);
     try {
       await rescheduleAppointment(editTarget.id, {
@@ -491,12 +504,21 @@ export default function AppointmentsBoard() {
       >
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Fecha" htmlFor="edit-date" required>
+            <Field
+              label="Fecha"
+              htmlFor="edit-date"
+              required
+              error={editError ?? undefined}
+            >
               <Input
                 id="edit-date"
                 type="date"
                 value={editDate}
-                onChange={(event) => setEditDate(event.target.value)}
+                onChange={(event) => {
+                  setEditDate(event.target.value);
+                  setEditError(null);
+                }}
+                invalid={!!editError}
               />
             </Field>
             <Field label="Hora" htmlFor="edit-time" required>

@@ -1,0 +1,12 @@
+---
+import Layout from '../layouts/Layout.astro';
+import ChangePasswordForm from '../modules/auth/ChangePasswordForm';
+---
+
+<Layout
+  title="Cambiar contraseña"
+  subtitle="Actualiza el acceso temporal de tu cuenta"
+  active="dashboard"
+>
+  <ChangePasswordForm client:load />
+</Layout>

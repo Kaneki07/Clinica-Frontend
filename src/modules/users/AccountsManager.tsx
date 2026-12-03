@@ -2,8 +2,6 @@ import { useEffect, useMemo, useState, type SyntheticEvent } from 'react';
 import {
   BadgeCheck,
   ClipboardList,
-  Eye,
-  EyeOff,
   KeyRound,
   Mail,
   Pencil,
@@ -43,11 +41,16 @@ import {
 import type {
   ClinicSettings,
   Permission,
+  RecoveryRequest,
   Role,
   Specialty,
   User,
 } from '../../lib/types';
 import { useSession } from '../auth/session';
+import {
+  listRecoveryRequests,
+  resolveRecoveryRequest,
+} from '../auth/service';
 import {
   createSpecialty,
   deleteSpecialty,
@@ -79,8 +82,9 @@ const emptyForm = {
 
 export default function AccountsManager() {
   const { user: currentUser } = useSession();
-  const isJefe = currentUser?.role === 'jefe';
-  const canCreateAccounts = hasPermission(currentUser, 'users.manage');
+const isJefe = currentUser?.role === 'jefe';
+const canCreateAccounts = hasPermission(currentUser, 'users.manage');
+const canManageSettings = hasPermission(currentUser, 'settings.manage');
   const [users, setUsers] = useState<User[]>([]);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
@@ -98,9 +102,17 @@ export default function AccountsManager() {
   const [workDaysDraft, setWorkDaysDraft] = useState<string[]>([]);
   const [passwordDraft, setPasswordDraft] = useState('');
   const [permissionsSaving, setPermissionsSaving] = useState(false);
-  const [visiblePasswords, setVisiblePasswords] = useState<Set<string>>(
-    new Set(),
+  const [issuedCredentials, setIssuedCredentials] = useState<{
+    name: string;
+    email: string;
+    recoveryCode?: string;
+    temporaryPassword?: string;
+  } | null>(null);
+
+  const [recoveryRequests, setRecoveryRequests] = useState<RecoveryRequest[]>(
+    [],
   );
+  const [recoveryBusyId, setRecoveryBusyId] = useState<string | null>(null);
 
   const [newSpecialty, setNewSpecialty] = useState('');
   const [specialtyBusy, setSpecialtyBusy] = useState(false);
@@ -151,6 +163,65 @@ export default function AccountsManager() {
     const timer = window.setTimeout(() => setNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  async function refreshRecoveryRequests() {
+    if (!isJefe) return;
+    try {
+      setRecoveryRequests(await listRecoveryRequests());
+    } catch {
+      /* el jefe puede reintentar al recargar */
+    }
+  }
+
+  useEffect(() => {
+    if (!isJefe) return;
+    void refreshRecoveryRequests();
+  }, [isJefe]);
+
+  async function handleResolveRecovery(
+    request: RecoveryRequest,
+    action: 'approve' | 'reject',
+  ) {
+    if (
+      action === 'reject' &&
+      !window.confirm(
+        `¿Rechazar la solicitud de ${request.user.name} ${request.user.lastName}?`,
+      )
+    ) {
+      return;
+    }
+
+    setRecoveryBusyId(request.id);
+    try {
+      const response = await resolveRecoveryRequest(request.id, { action });
+      await refreshRecoveryRequests();
+      if (action === 'approve') {
+        setIssuedCredentials({
+          name: `${request.user.name} ${request.user.lastName}`,
+          email: request.user.email,
+          temporaryPassword: response.temporaryPassword,
+          recoveryCode: response.recoveryCode,
+        });
+        setNotice({
+          tone: 'success',
+          message:
+            'Solicitud aprobada. Entrega las credenciales temporales al trabajador.',
+        });
+      } else {
+        setNotice({ tone: 'success', message: 'Solicitud rechazada.' });
+      }
+    } catch (error) {
+      setNotice({
+        tone: 'danger',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'No se pudo resolver la solicitud.',
+      });
+    } finally {
+      setRecoveryBusyId(null);
+    }
+  }
 
   const stats = useMemo(
     () => ({
@@ -213,7 +284,7 @@ export default function AccountsManager() {
 
     setSaving(true);
     try {
-      await createUser({
+      const created = await createUser({
         role: form.role,
         name: form.name,
         lastName: form.lastName,
@@ -234,6 +305,12 @@ export default function AccountsManager() {
         workDays: form.role === 'doctor' ? form.workDays : undefined,
       });
       await refresh();
+      setIssuedCredentials({
+        name: `${created.name} ${created.lastName}`,
+        email: created.email,
+        recoveryCode: created.recoveryCode,
+        temporaryPassword: form.password,
+      });
       setNotice({
         tone: 'success',
         message: `Cuenta creada para ${form.name} ${form.lastName}.`,
@@ -303,8 +380,8 @@ export default function AccountsManager() {
     if (!permissionsTarget) return;
     setPermissionsSaving(true);
     try {
-      await updateUser(permissionsTarget.id, {
-        permissions: permissionDraft,
+      const response = await updateUser(permissionsTarget.id, {
+        ...(isJefe ? { permissions: permissionDraft } : {}),
         patientLimit: limitDraft.trim() ? Number(limitDraft) : null,
         ...(permissionsTarget.role === 'doctor'
           ? { workDays: workDaysDraft }
@@ -312,11 +389,24 @@ export default function AccountsManager() {
         ...(passwordDraft.trim() ? { password: passwordDraft.trim() } : {}),
       });
       await refresh();
+      if (response.recoveryCode) {
+        setIssuedCredentials({
+          name: `${permissionsTarget.name} ${permissionsTarget.lastName}`,
+          email: permissionsTarget.email,
+          recoveryCode: response.recoveryCode,
+          temporaryPassword: passwordDraft.trim(),
+        });
+      }
       setNotice({
         tone: 'success',
-        message: 'Permisos actualizados correctamente.',
+        message: response.recoveryCode
+          ? 'Contrase��a restablecida. Entrega las nuevas credenciales al trabajador.'
+          : isJefe
+            ? 'Permisos actualizados correctamente.'
+            : 'Cuenta actualizada correctamente.',
       });
       setPermissionsTarget(null);
+      setPasswordDraft('');
     } catch (error) {
       setNotice({
         tone: 'danger',
@@ -405,15 +495,6 @@ export default function AccountsManager() {
     );
   }
 
-  function togglePasswordVisibility(id: string) {
-    setVisiblePasswords((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
   async function saveSettings(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSettingsSaving(true);
@@ -452,7 +533,7 @@ export default function AccountsManager() {
           </h2>
           <p className="mt-1 text-sm text-slate-500">
             {isJefe
-              ? 'Como jefe puedes crear cuentas de departamento, ver sus credenciales y ajustar permisos y cupos sin restricciones.'
+              ? 'Como jefe puedes crear cuentas de departamento, gestionar recuperaciones y ajustar permisos y cupos sin restricciones.'
               : 'Las cuentas de departamento tienen permisos y cupo diario configurables por el jefe.'}
           </p>
         </div>
@@ -547,7 +628,6 @@ export default function AccountsManager() {
                   <th className="px-4 py-3">Área / Especialidad</th>
                   <th className="px-4 py-3">Límite diario</th>
                   <th className="px-4 py-3">Permisos</th>
-                  {isJefe ? <th className="px-4 py-3">Credenciales</th> : null}
                   <th className="px-4 py-3">Creado</th>
                   <th className="px-5 py-3 text-right sm:px-6">Acceso</th>
                 </tr>
@@ -615,42 +695,14 @@ export default function AccountsManager() {
                             onClick={() => openPermissions(candidate)}
                           >
                             <KeyRound className="h-3.5 w-3.5" />
-                            {candidate.permissions.length} permisos
+                            {isJefe
+                              ? `${candidate.permissions.length} permisos`
+                              : 'Gestionar cuenta'}
                           </Button>
                         ) : (
                           <Badge tone="violet">Todos</Badge>
                         )}
                       </td>
-                      {isJefe ? (
-                        <td className="px-4 py-3.5">
-                          {candidate.passwordView ? (
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs text-slate-700">
-                                {visiblePasswords.has(candidate.id)
-                                  ? candidate.passwordView
-                                  : '••••••••'}
-                              </span>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                title="Mostrar contraseña"
-                                aria-label="Mostrar contraseña"
-                                onClick={() =>
-                                  togglePasswordVisibility(candidate.id)
-                                }
-                              >
-                                {visiblePasswords.has(candidate.id) ? (
-                                  <EyeOff className="h-3.5 w-3.5 text-slate-500" />
-                                ) : (
-                                  <Eye className="h-3.5 w-3.5 text-slate-500" />
-                                )}
-                              </Button>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
-                        </td>
-                      ) : null}
                       <td className="px-4 py-3.5">
                         <span className="text-xs text-slate-500">
                           {formatDate(candidate.createdAt)}
@@ -689,7 +741,74 @@ export default function AccountsManager() {
         )}
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      {isJefe ? (
+        <Card>
+          <CardHeader
+            title="Solicitudes de recuperación"
+            description="Cuentas que perdieron su código y piden una contraseña temporal."
+            icon={<KeyRound className="h-4 w-4" />}
+            action={
+              <Badge tone="amber">
+                {pluralize(recoveryRequests.length, 'pendiente', 'pendientes')}
+              </Badge>
+            }
+          />
+          {recoveryRequests.length === 0 ? (
+            <EmptyState
+              icon={<KeyRound className="h-5 w-5" />}
+              title="Sin solicitudes pendientes"
+              description="Las solicitudes de recuperación aparecerán aquí."
+            />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {recoveryRequests.map((request) => (
+                <li
+                  key={request.id}
+                  className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-800">
+                      {request.user.name} {request.user.lastName}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {request.user.email} · {ROLE_META[request.user.role].label}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Solicitada el {formatDate(request.createdAt)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={recoveryBusyId === request.id}
+                      onClick={() =>
+                        void handleResolveRecovery(request, 'reject')
+                      }
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Rechazar
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={recoveryBusyId === request.id}
+                      onClick={() =>
+                        void handleResolveRecovery(request, 'approve')
+                      }
+                    >
+                      <BadgeCheck className="h-3.5 w-3.5" />
+                      Aprobar y generar
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ) : null}
+
+      {canManageSettings ? (
+        <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader
             title="Límites de la clínica"
@@ -837,7 +956,8 @@ export default function AccountsManager() {
             </ul>
           )}
         </Card>
-      </div>
+        </div>
+      ) : null}
 
       <Modal
         open={formOpen}
@@ -1118,7 +1238,7 @@ export default function AccountsManager() {
           <Field
             label="Restablecer contraseña"
             htmlFor="permission-password"
-            hint="Déjalo vacío para conservar la contraseña actual."
+            hint="Déjalo vacío para conservar la contraseña actual. Al restablecer se genera un nuevo código de recuperación."
           >
             <Input
               id="permission-password"
@@ -1130,7 +1250,8 @@ export default function AccountsManager() {
             />
           </Field>
 
-          <div className="space-y-2">
+          {isJefe ? (
+            <div className="space-y-2">
             <p className="text-xs font-semibold text-slate-600">
               Permisos habilitados
             </p>
@@ -1160,13 +1281,65 @@ export default function AccountsManager() {
                 );
               })}
             </div>
-          </div>
 
           <Alert tone="warning">
             Desmarcar un permiso impide que la cuenta realice esa acción
             inmediatamente.
           </Alert>
+            </div>
+          ) : (
+            <Alert tone="info">
+              Solo el jefe del departamento puede modificar los permisos de las
+              cuentas.
+            </Alert>
+          )}
         </div>
+      </Modal>
+
+      <Modal
+        open={!!issuedCredentials}
+        onClose={() => setIssuedCredentials(null)}
+        title="Credenciales de recuperación"
+        description={
+          issuedCredentials
+            ? `${issuedCredentials.name} · ${issuedCredentials.email}`
+            : undefined
+        }
+        footer={
+          <Button onClick={() => setIssuedCredentials(null)}>Entendido</Button>
+        }
+      >
+        {issuedCredentials ? (
+          <div className="space-y-4">
+            {issuedCredentials.temporaryPassword ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Contraseña temporal
+                </p>
+                <p className="font-mono text-lg font-bold tracking-wider text-slate-900">
+                  {issuedCredentials.temporaryPassword}
+                </p>
+              </div>
+            ) : null}
+
+            {issuedCredentials.recoveryCode ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Código de recuperación
+                </p>
+                <p className="font-mono text-lg font-bold tracking-wider text-slate-900">
+                  {issuedCredentials.recoveryCode}
+                </p>
+              </div>
+            ) : null}
+
+            <Alert tone="warning">
+              Entrega estos datos en persona. El código y la contraseña temporal
+              no se vuelven a mostrar y no se envían por correo. La cuenta deberá
+              cambiar la contraseña al iniciar sesión.
+            </Alert>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

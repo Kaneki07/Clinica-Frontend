@@ -38,8 +38,10 @@ export async function listDoctors(): Promise<User[]> {
   return api.get<User[]>('/doctors');
 }
 
-export async function createUser(input: UserInput): Promise<User> {
-  return api.post<User>('/users', input);
+export async function createUser(
+  input: UserInput,
+): Promise<User & { recoveryCode: string }> {
+  return api.post<User & { recoveryCode: string }>('/users', input);
 }
 
 export async function setUserActive(
@@ -52,6 +54,9 @@ export async function setUserActive(
 export async function updateUser(
   id: string,
   input: UserUpdateInput,
-): Promise<void> {
-  await api.patch<void>(`/users/${id}`, input);
+): Promise<{ recoveryCode?: string }> {
+  const response = await api.patch<
+    { recoveryCode?: string } | undefined
+  >(`/users/${id}`, input);
+  return response ?? {};
 }
