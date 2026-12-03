@@ -99,7 +99,8 @@ export const ROLE_META: Record<
   Role,
   { label: string; short: string; tone: BadgeTone }
 > = {
-  admin: { label: 'Administración', short: 'Admin', tone: 'violet' },
+  jefe: { label: 'Jefe del departamento', short: 'Jefe', tone: 'rose' },
+  admin: { label: 'Departamento', short: 'Departamento', tone: 'violet' },
   doctor: { label: 'Doctor', short: 'Doctor', tone: 'sky' },
   recepcion: { label: 'Recepción', short: 'Recepción', tone: 'emerald' },
 };
@@ -109,10 +110,7 @@ export const APPOINTMENT_STATUS: Record<
   { label: string; tone: BadgeTone }
 > = {
   pendiente: { label: 'Pendiente', tone: 'amber' },
-  confirmada: { label: 'Presente', tone: 'sky' },
-  en_sala: { label: 'En sala', tone: 'brand' },
-  atendida: { label: 'Atendida', tone: 'emerald' },
-  cancelada: { label: 'Cancelada', tone: 'rose' },
+  asistio: { label: 'Asistió', tone: 'emerald' },
   no_asistio: { label: 'No asistió', tone: 'slate' },
 };
 
@@ -144,24 +142,28 @@ export const CI_TYPES: ReadonlyArray<{
     description: 'Cédula de extranjero residente',
   },
   {
-    value: 'J',
-    short: 'J',
-    label: 'Jurídico',
-    description: 'Registro de información fiscal',
+    value: 'M',
+    short: 'M',
+    label: 'Menor de edad',
+    description: 'Usa la cédula del representante',
   },
   {
-    value: 'P',
-    short: 'P',
-    label: 'Pasaporte',
-    description: 'Documento de viaje',
+    value: 'N',
+    short: 'N',
+    label: 'Menor (hijo n)',
+    description: 'Representante con número de hijo',
   },
   {
-    value: 'NP',
-    short: 'NP',
-    label: 'No posee',
-    description: 'Sin documento de identidad',
+    value: 'SC',
+    short: 'SC',
+    label: 'Sin cédula',
+    description: 'Se genera un código para identificar al paciente',
   },
 ];
+
+export function isMinorCiType(value?: CiType | null): boolean {
+  return value === 'M' || value === 'N';
+}
 
 export function ciTypeLabel(value?: CiType | null): string {
   return CI_TYPES.find((type) => type.value === value)?.label ?? 'Venezolano';
@@ -171,9 +173,10 @@ export function formatCi(
   ciType: CiType | null | undefined,
   ci: string | null | undefined,
 ): string {
-  if (ciType === 'NP' || !ci) return 'NP';
+  if (!ci) return ciType === 'SC' ? 'SC — Sin cédula' : '—';
   const clean = ci.trim();
-  if (/^[A-Za-z]-?/.test(clean)) return clean.toUpperCase();
+  if (/^[A-Za-z]{1,2}-/.test(clean)) return clean.toUpperCase();
+  if (ciType === 'SC') return clean.toUpperCase();
   return `${ciType ?? 'V'}-${clean}`;
 }
 
@@ -261,8 +264,35 @@ export function hasPermission(
   permission: Permission,
 ): boolean {
   if (!user) return false;
-  if (user.role === 'admin') return true;
+  if (user.role === 'jefe') return true;
   return user.permissions?.includes(permission) ?? false;
+}
+
+export function isPrivileged(user: User | null): boolean {
+  return user?.role === 'jefe';
+}
+
+export const WORK_DAYS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'mon', label: 'Lunes' },
+  { value: 'tue', label: 'Martes' },
+  { value: 'wed', label: 'Miércoles' },
+  { value: 'thu', label: 'Jueves' },
+  { value: 'fri', label: 'Viernes' },
+  { value: 'sat', label: 'Sábado' },
+  { value: 'sun', label: 'Domingo' },
+];
+
+export function workDayKey(dateISO: string): string | null {
+  const parsed = new Date(`${dateISO}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return WORK_DAYS[(parsed.getUTCDay() + 6) % 7]?.value ?? null;
+}
+
+export function formatWorkDays(days?: string[] | null): string {
+  if (!days || days.length === 0) return 'Todos los días';
+  return WORK_DAYS.filter((day) => days.includes(day.value))
+    .map((day) => day.label)
+    .join(', ');
 }
 
 export const AREAS = [
@@ -291,5 +321,5 @@ export const SPECIALTIES = [
 ] as const;
 
 export function isActiveStatus(status: AppointmentStatus): boolean {
-  return !['atendida', 'cancelada', 'no_asistio'].includes(status);
+  return status !== 'no_asistio';
 }

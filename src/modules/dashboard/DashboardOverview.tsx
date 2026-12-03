@@ -24,7 +24,6 @@ import {
 import {
   APPOINTMENT_STATUS,
   ROLE_META,
-  doctorStatusMeta,
   formatDateTime,
   formatTime,
   pluralize,
@@ -33,14 +32,12 @@ import {
 import type {
   Appointment,
   ClinicSettings,
-  DoctorStatus,
   Notification,
   Patient,
   User,
 } from '../../lib/types';
-import { useSession } from '../auth/session';
+import { getSession, useSession } from '../auth/session';
 import { listAppointments } from '../appointments/service';
-import { listDoctorStatuses } from '../doctors/service';
 import { listPatients } from '../patients/service';
 import { listNotifications } from '../reception/service';
 import { getSettings } from '../settings/service';
@@ -52,13 +49,15 @@ export default function DashboardOverview() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [doctors, setDoctors] = useState<User[]>([]);
-  const [statuses, setStatuses] = useState<DoctorStatus[]>([]);
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
   const [specialties, setSpecialties] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [dateLabel, setDateLabel] = useState('');
+
+  const role = user?.role ?? getSession()?.user.role;
+  const isReception = role === 'recepcion';
 
   useEffect(() => {
     setDateLabel(
@@ -73,11 +72,12 @@ export default function DashboardOverview() {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    const sessionRole = getSession()?.user.role;
+    const includePatients = sessionRole !== 'recepcion';
     Promise.all([
       listAppointments(),
-      listPatients(),
+      includePatients ? listPatients() : Promise.resolve([]),
       listDoctors(),
-      listDoctorStatuses(),
       listNotifications(),
       getSettings().catch(() => null),
       listSpecialties().catch(() => []),
@@ -87,7 +87,6 @@ export default function DashboardOverview() {
           nextAppointments,
           nextPatients,
           nextDoctors,
-          nextStatuses,
           nextNotifications,
           nextSettings,
           nextSpecialties,
@@ -96,7 +95,6 @@ export default function DashboardOverview() {
           setAppointments(nextAppointments);
           setPatients(nextPatients);
           setDoctors(nextDoctors);
-          setStatuses(nextStatuses);
           setNotifications(nextNotifications);
           setSettings(nextSettings);
           setSpecialties(nextSpecialties.map((item) => item.name));
@@ -138,11 +136,8 @@ export default function DashboardOverview() {
   const pending = todayAppointments.filter(
     (appointment) => appointment.status === 'pendiente',
   ).length;
-  const inRoom = todayAppointments.filter(
-    (appointment) => appointment.status === 'en_sala',
-  ).length;
-  const availableDoctors = statuses.filter(
-    (item) => !item.inConsultation,
+  const assisted = todayAppointments.filter(
+    (appointment) => appointment.status === 'asistio',
   ).length;
   const unread = notifications.filter(
     (notification) => !notification.read,
@@ -165,7 +160,28 @@ export default function DashboardOverview() {
   }, [specialties, todayAppointments]);
 
   const quickActions =
-    user?.role === 'admin'
+    user?.role === 'jefe'
+      ? [
+          {
+            href: '/admin/usuarios',
+            label: 'Cuentas del departamento',
+            description: 'Permisos, cupos y credenciales',
+            icon: Users,
+          },
+          {
+            href: '/citas',
+            label: 'Registrar cita',
+            description: 'Agenda un paciente',
+            icon: CalendarPlus,
+          },
+          {
+            href: '/pacientes',
+            label: 'Registrar paciente',
+            description: 'Abre una historia',
+            icon: UserPlus,
+          },
+        ]
+      : user?.role === 'admin'
       ? [
           {
             href: '/citas',
@@ -181,7 +197,7 @@ export default function DashboardOverview() {
           },
           {
             href: '/admin/usuarios',
-            label: 'Crear cuenta',
+            label: 'Cuentas',
             description: 'Doctores y recepción',
             icon: Users,
           },
@@ -190,8 +206,8 @@ export default function DashboardOverview() {
         ? [
             {
               href: '/doctores',
-              label: 'Mi sala',
-              description: 'Ordena la cola',
+              label: 'Mis pacientes de hoy',
+              description: 'Cola del día',
               icon: Stethoscope,
             },
             {
@@ -202,23 +218,17 @@ export default function DashboardOverview() {
             },
             {
               href: '/citas',
-              label: 'Agenda',
-              description: 'Revisa las citas',
+              label: 'Mi agenda',
+              description: 'Citas de hoy',
               icon: CalendarDays,
             },
           ]
         : [
             {
               href: '/recepcion',
-              label: 'Confirmar llegadas',
-              description: 'Buscar por cédula',
+              label: 'Marcar asistencia',
+              description: 'Buscar por cédula o código',
               icon: Check,
-            },
-            {
-              href: '/pacientes',
-              label: 'Pacientes de hoy',
-              description: 'Solo citas del día',
-              icon: CalendarDays,
             },
             {
               href: '/recepcion',
@@ -245,10 +255,12 @@ export default function DashboardOverview() {
               Hola, {user?.name ?? 'bienvenido'}
             </h2>
             <p className="mt-2 max-w-xl text-sm text-brand-100/80">
-              {user?.role === 'doctor'
-                ? 'Revisa tu cola de pacientes, confirma atenciones y mantén informada a recepción.'
+              {user?.role === 'jefe'
+                ? 'Supervisa la agenda, las cuentas del departamento y sus credenciales sin restricciones.'
+                : user?.role === 'doctor'
+                ? 'Revisa únicamente tus citas del día.'
                 : user?.role === 'recepcion'
-                  ? 'Confirma la llegada de los pacientes y atiende los avisos de los doctores.'
+                  ? 'Confirma la llegada de los pacientes buscando su cédula o código.'
                   : 'Organiza la agenda, registra pacientes y administra las cuentas del personal.'}
             </p>
           </div>
@@ -306,15 +318,15 @@ export default function DashboardOverview() {
           tone="violet"
         />
         <StatCard
-          label="En sala"
-          value={loading ? '—' : inRoom}
-          hint="Esperando atención"
+          label="Asistieron hoy"
+          value={loading ? '—' : assisted}
+          hint="Pacientes confirmados por recepción"
           icon={<Clock className="h-5 w-5" />}
           tone="amber"
         />
         <StatCard
-          label="Doctores disponibles"
-          value={loading ? '—' : `${availableDoctors}/${doctors.length}`}
+          label="Doctores"
+          value={loading ? '—' : doctors.length}
           hint={pluralize(
             unread,
             'notificación sin leer',
@@ -326,6 +338,7 @@ export default function DashboardOverview() {
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
+        {!isReception ? (
         <Card>
           <CardHeader
             title="Agenda de hoy"
@@ -406,45 +419,37 @@ export default function DashboardOverview() {
             </ul>
           )}
         </Card>
+        ) : null}
 
         <div className="space-y-5">
           <Card>
             <CardHeader
               title="Doctores"
-              description="Disponibilidad en tiempo real"
+              description="Especialistas de la clínica"
               icon={<Stethoscope className="h-4 w-4" />}
             />
             <ul className="divide-y divide-slate-100">
-              {doctors.map((doctor) => {
-                const inConsultation =
-                  statuses.find((item) => item.doctorId === doctor.id)
-                    ?.inConsultation ?? false;
-                const meta = doctorStatusMeta(inConsultation);
-                return (
-                  <li
-                    key={doctor.id}
-                    className="flex items-center gap-3 px-5 py-3 sm:px-6"
-                  >
-                    <Avatar
-                      name={doctor.name}
-                      lastName={doctor.lastName}
-                      size="sm"
-                      tone="sky"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-800">
-                        Dr(a). {doctor.lastName}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        {doctor.specialty}
-                      </p>
-                    </div>
-                    <Badge tone={meta.tone} dot>
-                      {meta.label}
-                    </Badge>
-                  </li>
-                );
-              })}
+              {doctors.map((doctor) => (
+                <li
+                  key={doctor.id}
+                  className="flex items-center gap-3 px-5 py-3 sm:px-6"
+                >
+                  <Avatar
+                    name={doctor.name}
+                    lastName={doctor.lastName}
+                    size="sm"
+                    tone="sky"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-slate-800">
+                      Dr(a). {doctor.lastName}
+                    </p>
+                    <p className="truncate text-xs text-slate-500">
+                      {doctor.specialty}
+                    </p>
+                  </div>
+                </li>
+              ))}
             </ul>
           </Card>
 

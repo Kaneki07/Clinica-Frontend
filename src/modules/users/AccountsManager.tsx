@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState, type SyntheticEvent } from 'react';
 import {
   BadgeCheck,
   ClipboardList,
+  Eye,
+  EyeOff,
   KeyRound,
   Mail,
+  Pencil,
   Settings2,
   ShieldCheck,
   Stethoscope,
@@ -11,6 +14,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Alert,
@@ -30,7 +34,10 @@ import {
   PERMISSIONS,
   ROLE_META,
   SPECIALTIES,
+  WORK_DAYS,
   formatDate,
+  formatWorkDays,
+  hasPermission,
   pluralize,
 } from '../../lib/utils';
 import type {
@@ -45,6 +52,7 @@ import {
   createSpecialty,
   deleteSpecialty,
   listSpecialties,
+  updateSpecialty,
 } from '../specialties/service';
 import {
   getSettings,
@@ -54,7 +62,7 @@ import { createUser, listUsers, setUserActive, updateUser } from './service';
 
 type Notice = { tone: 'success' | 'danger'; message: string } | null;
 
-type CreatableRole = Extract<Role, 'doctor' | 'recepcion'>;
+type CreatableRole = Extract<Role, 'admin' | 'doctor' | 'recepcion'>;
 
 const emptyForm = {
   role: 'doctor' as CreatableRole,
@@ -66,10 +74,13 @@ const emptyForm = {
   phone: '',
   password: '',
   patientLimit: '',
+  workDays: ['mon', 'tue', 'wed', 'thu', 'fri'] as string[],
 };
 
 export default function AccountsManager() {
   const { user: currentUser } = useSession();
+  const isJefe = currentUser?.role === 'jefe';
+  const canCreateAccounts = hasPermission(currentUser, 'users.manage');
   const [users, setUsers] = useState<User[]>([]);
   const [specialties, setSpecialties] = useState<Specialty[]>([]);
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
@@ -84,10 +95,19 @@ export default function AccountsManager() {
   const [permissionsTarget, setPermissionsTarget] = useState<User | null>(null);
   const [permissionDraft, setPermissionDraft] = useState<Permission[]>([]);
   const [limitDraft, setLimitDraft] = useState('');
+  const [workDaysDraft, setWorkDaysDraft] = useState<string[]>([]);
+  const [passwordDraft, setPasswordDraft] = useState('');
   const [permissionsSaving, setPermissionsSaving] = useState(false);
+  const [visiblePasswords, setVisiblePasswords] = useState<Set<string>>(
+    new Set(),
+  );
 
   const [newSpecialty, setNewSpecialty] = useState('');
   const [specialtyBusy, setSpecialtyBusy] = useState(false);
+  const [editingSpecialty, setEditingSpecialty] = useState<Specialty | null>(
+    null,
+  );
+  const [specialtyDraft, setSpecialtyDraft] = useState('');
 
   const [dailyDraft, setDailyDraft] = useState('');
   const [maxAdminsDraft, setMaxAdminsDraft] = useState('');
@@ -179,6 +199,9 @@ export default function AccountsManager() {
     if (form.role === 'doctor' && !form.specialty) {
       nextErrors.specialty = 'Selecciona una especialidad.';
     }
+    if (form.role === 'doctor' && form.workDays.length === 0) {
+      nextErrors.workDays = 'Selecciona al menos un día de trabajo.';
+    }
     if (form.password.length < 8) {
       nextErrors.password = 'La contraseña debe tener al menos 8 caracteres.';
     }
@@ -197,12 +220,18 @@ export default function AccountsManager() {
         ci: form.ci,
         email: form.email,
         specialty: form.role === 'doctor' ? form.specialty : undefined,
-        area: form.role === 'recepcion' ? 'Recepción' : undefined,
+        area:
+          form.role === 'recepcion'
+            ? 'Recepción'
+            : form.role === 'admin'
+              ? 'Departamento'
+              : undefined,
         phone: form.phone || undefined,
         password: form.password,
         patientLimit: form.patientLimit.trim()
           ? Number(form.patientLimit)
           : null,
+        workDays: form.role === 'doctor' ? form.workDays : undefined,
       });
       await refresh();
       setNotice({
@@ -258,6 +287,8 @@ export default function AccountsManager() {
     setLimitDraft(
       candidate.patientLimit != null ? String(candidate.patientLimit) : '',
     );
+    setWorkDaysDraft(candidate.workDays ?? []);
+    setPasswordDraft('');
   }
 
   function togglePermission(permission: Permission) {
@@ -275,6 +306,10 @@ export default function AccountsManager() {
       await updateUser(permissionsTarget.id, {
         permissions: permissionDraft,
         patientLimit: limitDraft.trim() ? Number(limitDraft) : null,
+        ...(permissionsTarget.role === 'doctor'
+          ? { workDays: workDaysDraft }
+          : {}),
+        ...(passwordDraft.trim() ? { password: passwordDraft.trim() } : {}),
       });
       await refresh();
       setNotice({
@@ -338,6 +373,47 @@ export default function AccountsManager() {
     }
   }
 
+  async function saveSpecialtyEdit() {
+    if (!editingSpecialty) return;
+    const name = specialtyDraft.trim();
+    if (!name) return;
+    setSpecialtyBusy(true);
+    try {
+      await updateSpecialty(editingSpecialty.id, name);
+      setEditingSpecialty(null);
+      setSpecialtyDraft('');
+      await refresh();
+      setNotice({ tone: 'success', message: 'Especialidad actualizada.' });
+    } catch (error) {
+      setNotice({
+        tone: 'danger',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'No se pudo actualizar la especialidad.',
+      });
+    } finally {
+      setSpecialtyBusy(false);
+    }
+  }
+
+  function toggleWorkDay(day: string) {
+    setWorkDaysDraft((current) =>
+      current.includes(day)
+        ? current.filter((item) => item !== day)
+        : [...current, day],
+    );
+  }
+
+  function togglePasswordVisibility(id: string) {
+    setVisiblePasswords((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   async function saveSettings(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setSettingsSaving(true);
@@ -375,14 +451,17 @@ export default function AccountsManager() {
             Cuentas, permisos y configuración
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Solo las cuentas administradoras pueden crear cuentas, habilitar
-            permisos y ajustar los límites de la clínica.
+            {isJefe
+              ? 'Como jefe puedes crear cuentas de departamento, ver sus credenciales y ajustar permisos y cupos sin restricciones.'
+              : 'Las cuentas de departamento tienen permisos y cupo diario configurables por el jefe.'}
           </p>
         </div>
-        <Button onClick={openForm}>
-          <UserPlus className="h-4 w-4" />
-          Crear cuenta
-        </Button>
+        {canCreateAccounts ? (
+          <Button onClick={openForm}>
+            <UserPlus className="h-4 w-4" />
+            Crear cuenta
+          </Button>
+        ) : null}
       </div>
 
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
@@ -418,7 +497,7 @@ export default function AccountsManager() {
             <p className="font-display text-xl font-semibold text-slate-900">
               {stats.admins} / {settings?.maxAdminAccounts ?? 2}
             </p>
-            <p className="text-xs text-slate-500">Administradores</p>
+            <p className="text-xs text-slate-500">Departamento</p>
           </div>
         </Card>
         <Card className="flex items-center gap-3 p-4">
@@ -466,8 +545,9 @@ export default function AccountsManager() {
                   <th className="px-5 py-3 sm:px-6">Usuario</th>
                   <th className="px-4 py-3">Rol</th>
                   <th className="px-4 py-3">Área / Especialidad</th>
-                  <th className="px-4 py-3">Límite</th>
+                  <th className="px-4 py-3">Límite diario</th>
                   <th className="px-4 py-3">Permisos</th>
+                  {isJefe ? <th className="px-4 py-3">Credenciales</th> : null}
                   <th className="px-4 py-3">Creado</th>
                   <th className="px-5 py-3 text-right sm:px-6">Acceso</th>
                 </tr>
@@ -475,6 +555,9 @@ export default function AccountsManager() {
               <tbody className="divide-y divide-slate-50">
                 {users.map((candidate) => {
                   const meta = ROLE_META[candidate.role];
+                  const canEditAccount =
+                    isJefe ||
+                    (candidate.role !== 'admin' && candidate.role !== 'jefe');
                   return (
                     <tr
                       key={candidate.id}
@@ -515,17 +598,17 @@ export default function AccountsManager() {
                       </td>
                       <td className="px-4 py-3.5">
                         <span className="text-xs text-slate-600">
-                          {candidate.role === 'admin'
+                          {candidate.role === 'jefe'
                             ? 'Sin límite'
                             : candidate.patientLimit != null
-                              ? `${candidate.patientLimit} pacientes`
+                              ? `${candidate.patientLimit} registros/día`
                               : 'Sin límite'}
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
-                        {candidate.role === 'admin' ? (
-                          <Badge tone="violet">Todos</Badge>
-                        ) : (
+                        {candidate.role === 'jefe' ? (
+                          <Badge tone="rose">Todos</Badge>
+                        ) : canEditAccount ? (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -534,8 +617,40 @@ export default function AccountsManager() {
                             <KeyRound className="h-3.5 w-3.5" />
                             {candidate.permissions.length} permisos
                           </Button>
+                        ) : (
+                          <Badge tone="violet">Todos</Badge>
                         )}
                       </td>
+                      {isJefe ? (
+                        <td className="px-4 py-3.5">
+                          {candidate.passwordView ? (
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs text-slate-700">
+                                {visiblePasswords.has(candidate.id)
+                                  ? candidate.passwordView
+                                  : '••••••••'}
+                              </span>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                title="Mostrar contraseña"
+                                aria-label="Mostrar contraseña"
+                                onClick={() =>
+                                  togglePasswordVisibility(candidate.id)
+                                }
+                              >
+                                {visiblePasswords.has(candidate.id) ? (
+                                  <EyeOff className="h-3.5 w-3.5 text-slate-500" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5 text-slate-500" />
+                                )}
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                      ) : null}
                       <td className="px-4 py-3.5">
                         <span className="text-xs text-slate-500">
                           {formatDate(candidate.createdAt)}
@@ -546,7 +661,9 @@ export default function AccountsManager() {
                           <span className="text-[11px] font-medium text-slate-500">
                             {candidate.active ? 'Activa' : 'Inactiva'}
                           </span>
-                          {candidate.role === 'admin' ? (
+                          {candidate.role === 'jefe' ? (
+                            <ShieldCheck className="h-4 w-4 text-rose-500" />
+                          ) : candidate.role === 'admin' && !isJefe ? (
                             <ShieldCheck className="h-4 w-4 text-violet-500" />
                           ) : (
                             <Switch
@@ -654,19 +771,67 @@ export default function AccountsManager() {
                   key={specialty.id}
                   className="flex items-center justify-between gap-3 px-5 py-3 sm:px-6"
                 >
-                  <span className="text-sm text-slate-700">
-                    {specialty.name}
-                  </span>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    title="Desactivar especialidad"
-                    aria-label={`Desactivar ${specialty.name}`}
-                    disabled={specialtyBusy}
-                    onClick={() => void removeSpecialty(specialty)}
-                  >
-                    <Trash2 className="h-4 w-4 text-rose-500" />
-                  </Button>
+                  {editingSpecialty?.id === specialty.id ? (
+                    <div className="flex flex-1 items-center gap-2">
+                      <Input
+                        value={specialtyDraft}
+                        onChange={(event) =>
+                          setSpecialtyDraft(event.target.value)
+                        }
+                        aria-label={`Editar ${specialty.name}`}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Guardar"
+                        aria-label="Guardar especialidad"
+                        disabled={specialtyBusy || !specialtyDraft.trim()}
+                        onClick={() => void saveSpecialtyEdit()}
+                      >
+                        <BadgeCheck className="h-4 w-4 text-emerald-600" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Cancelar"
+                        aria-label="Cancelar edición"
+                        onClick={() => setEditingSpecialty(null)}
+                      >
+                        <X className="h-4 w-4 text-slate-400" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="text-sm text-slate-700">
+                        {specialty.name}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Editar especialidad"
+                          aria-label={`Editar ${specialty.name}`}
+                          disabled={specialtyBusy}
+                          onClick={() => {
+                            setEditingSpecialty(specialty);
+                            setSpecialtyDraft(specialty.name);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4 text-slate-500" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Desactivar especialidad"
+                          aria-label={`Desactivar ${specialty.name}`}
+                          disabled={specialtyBusy}
+                          onClick={() => void removeSpecialty(specialty)}
+                        >
+                          <Trash2 className="h-4 w-4 text-rose-500" />
+                        </Button>
+                      </div>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
@@ -699,6 +864,7 @@ export default function AccountsManager() {
                 update('role', event.target.value as CreatableRole)
               }
             >
+              {isJefe ? <option value="admin">Departamento</option> : null}
               <option value="doctor">Doctor</option>
               <option value="recepcion">Recepción</option>
             </Select>
@@ -772,9 +938,9 @@ export default function AccountsManager() {
               />
             </Field>
             <Field
-              label="Límite de pacientes"
+              label="Cupo diario de registros"
               htmlFor="account-limit"
-              hint="Vacío significa sin límite para esta cuenta."
+              hint="Vacío significa sin límite. Aplica a registros de pacientes por día."
             >
               <Input
                 id="account-limit"
@@ -803,6 +969,7 @@ export default function AccountsManager() {
               />
             </Field>
             {form.role === 'doctor' ? (
+              <>
               <Field
                 label="Especialidad"
                 htmlFor="account-specialty"
@@ -825,10 +992,54 @@ export default function AccountsManager() {
                   ))}
                 </Select>
               </Field>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:col-span-2">
+                <p className="text-xs font-semibold text-slate-600">
+                  Días de trabajo
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Las citas solo podrán agendarse en estos días (el jefe puede
+                  ignorar la condición).
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {WORK_DAYS.map((day) => {
+                    const checked = form.workDays.includes(day.value);
+                    return (
+                      <button
+                        key={day.value}
+                        type="button"
+                        onClick={() =>
+                          update(
+                            'workDays',
+                            checked
+                              ? form.workDays.filter(
+                                  (item) => item !== day.value,
+                                )
+                              : [...form.workDays, day.value],
+                          )
+                        }
+                        className={
+                          checked
+                            ? 'rounded-lg border border-brand-500 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700'
+                            : 'rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-500'
+                        }
+                      >
+                        {day.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {errors.workDays ? (
+                  <p className="mt-1 text-xs font-medium text-rose-600">
+                    {errors.workDays}
+                  </p>
+                ) : null}
+              </div>
+              </>
             ) : (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-500 sm:col-span-2">
-                Las cuentas de recepción se asignan automáticamente al área de
-                Recepción.
+                {form.role === 'admin'
+                  ? 'Las cuentas de departamento pueden tener permisos y cupo diario configurables.'
+                  : 'Las cuentas de recepción se asignan automáticamente al área de Recepción.'}
               </div>
             )}
           </div>
@@ -860,9 +1071,9 @@ export default function AccountsManager() {
       >
         <div className="space-y-4">
           <Field
-            label="Límite de pacientes registrados"
+            label="Cupo diario de registros"
             htmlFor="permission-limit"
-            hint="Deja vacío para permitir registros ilimitados."
+            hint="Deja vacío para permitir registros ilimitados por día."
           >
             <Input
               id="permission-limit"
@@ -871,6 +1082,51 @@ export default function AccountsManager() {
               value={limitDraft}
               onChange={(event) => setLimitDraft(event.target.value)}
               placeholder="Sin límite"
+            />
+          </Field>
+
+          {permissionsTarget?.role === 'doctor' ? (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-600">
+                Días de trabajo
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {WORK_DAYS.map((day) => {
+                  const checked = workDaysDraft.includes(day.value);
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      onClick={() => toggleWorkDay(day.value)}
+                      className={
+                        checked
+                          ? 'rounded-lg border border-brand-500 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700'
+                          : 'rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-500'
+                      }
+                    >
+                      {day.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Actualmente: {formatWorkDays(workDaysDraft)}
+              </p>
+            </div>
+          ) : null}
+
+          <Field
+            label="Restablecer contraseña"
+            htmlFor="permission-password"
+            hint="Déjalo vacío para conservar la contraseña actual."
+          >
+            <Input
+              id="permission-password"
+              type="password"
+              autoComplete="new-password"
+              value={passwordDraft}
+              onChange={(event) => setPasswordDraft(event.target.value)}
+              placeholder="Nueva contraseña"
             />
           </Field>
 

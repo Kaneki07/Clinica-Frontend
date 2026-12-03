@@ -21,16 +21,23 @@ const roleOptions: Array<{
   icon: typeof ShieldCheck;
 }> = [
   {
+    value: 'jefe',
+    label: 'Jefe del departamento',
+    description: 'Control total y cuentas',
+    email: 'jefe@clinica.hidalgo',
+    icon: ShieldCheck,
+  },
+  {
     value: 'admin',
-    label: 'Historias Médicas',
-    description: 'Administra citas y cuentas',
+    label: 'Departamento',
+    description: 'Cuenta con permisos y cupo',
     email: 'admin@clinica.hidalgo',
     icon: ShieldCheck,
   },
   {
     value: 'doctor',
     label: 'Doctor',
-    description: 'Consulta y ordena la sala',
+    description: 'Consulta del día',
     email: '',
     icon: Stethoscope,
   },
@@ -64,8 +71,9 @@ export default function LoginForm() {
     setLoading(true);
 
     try {
-      const user = await login({ email, password });
-      setSession(user);
+      const response = await login({ email, password });
+      window.localStorage.removeItem('clinica.logged-out-at');
+      setSession(response.user, response.token);
       window.location.href = '/dashboard';
     } catch (submitError) {
       setError(

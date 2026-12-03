@@ -10,6 +10,26 @@ const rawBaseUrl =
   import.meta.env.PUBLIC_API_URL ?? 'http://localhost:4000/api';
 
 export const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
+export const TOKEN_KEY = 'clinica.token.v1';
+
+export function getAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) window.localStorage.setItem(TOKEN_KEY, token);
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Almacenamiento no disponible.
+  }
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -29,6 +49,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
   headers.set('Accept', 'application/json');
+  const token = getAuthToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
 
   let response: Response;
   try {

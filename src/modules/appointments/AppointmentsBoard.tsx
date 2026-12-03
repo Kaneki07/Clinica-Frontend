@@ -2,14 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
   CalendarPlus,
-  Check,
-  ChevronRight,
   Clock,
   Pencil,
   Repeat,
   Search,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   Alert,
@@ -31,7 +28,6 @@ import {
   formatDate,
   formatTime,
   hasPermission,
-  isActiveStatus,
   pluralize,
   recurrenceLabel,
   todayISO,
@@ -42,14 +38,13 @@ import type {
   Patient,
   User,
 } from '../../lib/types';
-import { hasRole, useSession } from '../auth/session';
+import { useSession } from '../auth/session';
 import { listPatients } from '../patients/service';
 import { listDoctors } from '../users/service';
 import {
   deleteAppointment,
   listAppointments,
   rescheduleAppointment,
-  updateAppointmentStatus,
 } from './service';
 import AppointmentForm from './AppointmentForm';
 
@@ -76,10 +71,8 @@ export default function AppointmentsBoard() {
   const [editSeries, setEditSeries] = useState(false);
 
   const canCreate = hasPermission(user, 'appointments.create');
-  const canAdjust = user?.role === 'admin';
-  const canConfirm = hasRole(user, ['admin', 'recepcion']);
-  const canAttend = hasRole(user, ['admin', 'recepcion', 'doctor']);
-  const canCancel = hasRole(user, ['admin', 'recepcion']);
+  const canAdjust =
+    hasPermission(user, 'appointments.manage') && user?.role !== 'doctor';
   const canDelete = hasPermission(user, 'appointments.delete');
 
   async function refresh() {
@@ -163,37 +156,9 @@ export default function AppointmentsBoard() {
   const pendingCount = filtered.filter(
     (appointment) => appointment.status === 'pendiente',
   ).length;
-  const waitingCount = filtered.filter(
-    (appointment) => appointment.status === 'en_sala',
+  const attendedCount = filtered.filter(
+    (appointment) => appointment.status === 'asistio',
   ).length;
-
-  async function changeStatus(
-    appointment: Appointment,
-    nextStatus: AppointmentStatus,
-  ) {
-    setBusyId(appointment.id);
-    try {
-      await updateAppointmentStatus(appointment.id, nextStatus);
-      setAppointments((current) =>
-        current.map((item) =>
-          item.id === appointment.id
-            ? { ...item, status: nextStatus, updatedAt: new Date().toISOString() }
-            : item,
-        ),
-      );
-      setNotice({
-        tone: 'success',
-        message: `Cita actualizada a "${APPOINTMENT_STATUS[nextStatus].label}".`,
-      });
-    } catch {
-      setNotice({
-        tone: 'danger',
-        message: 'No se pudo actualizar el estado de la cita.',
-      });
-    } finally {
-      setBusyId(null);
-    }
-  }
 
   async function removeAppointment(appointment: Appointment) {
     const patient = patientById.get(appointment.patientId);
@@ -255,20 +220,8 @@ export default function AppointmentsBoard() {
     }
   }
 
-  function nextAction(appointment: Appointment) {
-    if (appointment.status === 'pendiente' && canConfirm) {
-      return { label: 'Confirmar', status: 'confirmada' as const };
-    }
-    if (appointment.status === 'confirmada' && canConfirm) {
-      return { label: 'En sala', status: 'en_sala' as const };
-    }
-    if (appointment.status === 'en_sala' && canAttend) {
-      return { label: 'Atendida', status: 'atendida' as const };
-    }
-    return null;
-  }
-
   return (
+
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -281,7 +234,7 @@ export default function AppointmentsBoard() {
           <p className="mt-1 text-sm text-slate-500">
             {pluralize(filtered.length, 'cita', 'citas')} ·{' '}
             {pluralize(pendingCount, 'pendiente', 'pendientes')} ·{' '}
-            {pluralize(waitingCount, 'en sala', 'en sala')}
+            {pluralize(attendedCount, 'asistió', 'asistieron')}
           </p>
         </div>
         {canCreate ? (
@@ -402,7 +355,6 @@ export default function AppointmentsBoard() {
                 {filtered.map((appointment) => {
                   const patient = patientById.get(appointment.patientId);
                   const doctor = doctorById.get(appointment.doctorId);
-                  const action = nextAction(appointment);
                   const meta = APPOINTMENT_STATUS[appointment.status];
 
                   return (
@@ -470,21 +422,6 @@ export default function AppointmentsBoard() {
                       </td>
                       <td className="px-5 py-3.5 sm:px-6">
                         <div className="flex items-center justify-end gap-1.5">
-                          {action ? (
-                            <Button
-                              size="sm"
-                              variant="soft"
-                              onClick={() =>
-                                void changeStatus(appointment, action.status)
-                              }
-                              disabled={busyId === appointment.id}
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              {action.label}
-                              <ChevronRight className="h-3.5 w-3.5 opacity-50" />
-                            </Button>
-                          ) : null}
-
                           {canAdjust ? (
                             <Button
                               size="icon"
@@ -495,21 +432,6 @@ export default function AppointmentsBoard() {
                               disabled={busyId === appointment.id}
                             >
                               <Pencil className="h-4 w-4 text-slate-500" />
-                            </Button>
-                          ) : null}
-
-                          {isActiveStatus(appointment.status) && canCancel ? (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              title="Cancelar cita"
-                              aria-label="Cancelar cita"
-                              onClick={() =>
-                                void changeStatus(appointment, 'cancelada')
-                              }
-                              disabled={busyId === appointment.id}
-                            >
-                              <X className="h-4 w-4 text-slate-400" />
                             </Button>
                           ) : null}
 
@@ -526,9 +448,7 @@ export default function AppointmentsBoard() {
                             </Button>
                           ) : null}
 
-                          {!action &&
-                          !canDelete &&
-                          !(isActiveStatus(appointment.status) && canCancel) ? (
+                          {!canAdjust && !canDelete ? (
                             <span className="text-xs text-slate-300">—</span>
                           ) : null}
                         </div>
@@ -641,3 +561,4 @@ export default function AppointmentsBoard() {
     </div>
   );
 }
+

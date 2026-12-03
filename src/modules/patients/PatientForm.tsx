@@ -5,6 +5,7 @@ import {
   CI_TYPES,
   SPECIALTIES,
   calcAge,
+  isMinorCiType,
   todayISO,
 } from '../../lib/utils';
 import type { CiType, Patient } from '../../lib/types';
@@ -28,6 +29,7 @@ const emptyForm = {
   isMinor: false,
   guardianName: '',
   guardianCi: '',
+  childNumber: '1',
 };
 
 export default function PatientForm({
@@ -77,9 +79,18 @@ export default function PatientForm({
     if (!form.lastName.trim())
       nextErrors.lastName = 'El apellido es obligatorio.';
     if (!form.area) nextErrors.area = 'Selecciona un área.';
-    if (form.ciType !== 'NP' && !form.ci.trim()) {
-      nextErrors.ci =
-        'Ingresa el número de cédula o selecciona "NP — No posee".';
+
+    const minorType = isMinorCiType(form.ciType);
+    if (form.ciType === 'V' || form.ciType === 'E') {
+      if (!form.ci.trim()) nextErrors.ci = 'Ingresa el número de cédula.';
+    }
+    if (minorType) {
+      if (!form.guardianCi.trim()) {
+        nextErrors.guardianCi = 'Indica la cédula del representante.';
+      }
+      if (!form.guardianName.trim()) {
+        nextErrors.guardianName = 'Indica el nombre del representante.';
+      }
     }
     if (form.isMinor && !form.guardianName.trim()) {
       nextErrors.guardianName = 'Indica el nombre del representante.';
@@ -93,16 +104,19 @@ export default function PatientForm({
     setSaving(true);
     try {
       const patient = await createPatient({
-        ci: form.ciType === 'NP' ? undefined : form.ci,
+        ci:
+          form.ciType === 'SC' || minorType ? undefined : form.ci,
         ciType: form.ciType,
         name: form.name,
         lastName: form.lastName,
         birthDate: form.birthDate || undefined,
         area: form.area,
         phone: form.phone || undefined,
-        isMinor: form.isMinor,
+        isMinor: minorType || form.isMinor,
         guardianName: form.guardianName || undefined,
         guardianCi: form.guardianCi || undefined,
+        childNumber:
+          minorType ? Math.max(Number(form.childNumber) || 1, 1) : undefined,
       });
       onCreated(patient);
       reset();
@@ -198,8 +212,13 @@ export default function PatientForm({
               id="patient-ci-type"
               value={form.ciType}
               onChange={(event) => {
-                update('ciType', event.target.value as CiType);
-                if (event.target.value === 'NP') update('ci', '');
+                const nextType = event.target.value as CiType;
+                update('ciType', nextType);
+                if (nextType === 'M' || nextType === 'N') {
+                  update('isMinor', true);
+                  update('ci', '');
+                }
+                if (nextType === 'SC') update('ci', '');
               }}
             >
               {CI_TYPES.map((type) => (
@@ -213,21 +232,29 @@ export default function PatientForm({
           <Field
             label="Número de cédula"
             htmlFor="patient-ci"
-            required={form.ciType !== 'NP'}
+            required={form.ciType === 'V' || form.ciType === 'E'}
             error={errors.ci}
             hint={
-              form.ciType === 'NP'
-                ? 'Paciente sin documento de identidad.'
-                : 'Solo números, sin puntos ni guiones.'
+              form.ciType === 'SC'
+                ? 'Al guardar se generará un código único para identificar al paciente.'
+                : isMinorCiType(form.ciType)
+                  ? 'Se construye con la cédula del representante y el número de hijo.'
+                  : 'Solo números, sin puntos ni guiones.'
             }
           >
             <Input
               id="patient-ci"
               value={form.ci}
               onChange={(event) => update('ci', event.target.value)}
-              placeholder={form.ciType === 'NP' ? 'No aplica' : '12345678'}
+              placeholder={
+                form.ciType === 'SC'
+                  ? 'Se genera automáticamente'
+                  : isMinorCiType(form.ciType)
+                    ? 'Se genera con el representante'
+                    : '12345678'
+              }
               inputMode="numeric"
-              disabled={form.ciType === 'NP'}
+              disabled={form.ciType === 'SC' || isMinorCiType(form.ciType)}
               invalid={!!errors.ci}
             />
           </Field>
@@ -271,7 +298,7 @@ export default function PatientForm({
           </Field>
         </div>
 
-        {form.isMinor ? (
+        {form.isMinor || isMinorCiType(form.ciType) ? (
           <div className="grid gap-4 rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:grid-cols-2">
             <Field
               label="Nombre del representante"
@@ -291,15 +318,45 @@ export default function PatientForm({
             <Field
               label="Cédula del representante"
               htmlFor="patient-guardian-ci"
-              className="sm:col-span-2"
+              required={isMinorCiType(form.ciType)}
+              error={errors.guardianCi}
+              hint="Ej. V-11111111"
             >
               <Input
                 id="patient-guardian-ci"
                 value={form.guardianCi}
                 onChange={(event) => update('guardianCi', event.target.value)}
                 placeholder="V-12345678"
+                invalid={!!errors.guardianCi}
               />
             </Field>
+            <Field
+              label="Número de hijo"
+              htmlFor="patient-child-number"
+              hint="1 para el primer hijo, 2 para el segundo, etc."
+            >
+              <Input
+                id="patient-child-number"
+                type="number"
+                min={1}
+                max={50}
+                value={form.childNumber}
+                onChange={(event) => update('childNumber', event.target.value)}
+                disabled={!isMinorCiType(form.ciType)}
+              />
+            </Field>
+            {isMinorCiType(form.ciType) && form.guardianCi.trim() ? (
+              <p className="rounded-lg bg-white px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-200 ring-inset sm:col-span-2">
+                Identificador del menor:{' '}
+                <strong>
+                  {form.ciType}-
+                  {form.guardianCi.replace(/^[A-Za-z]-?/, '')}
+                  {Number(form.childNumber) > 1
+                    ? `-${Number(form.childNumber)}`
+                    : ''}
+                </strong>
+              </p>
+            ) : null}
           </div>
         ) : null}
 

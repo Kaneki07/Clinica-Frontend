@@ -9,6 +9,13 @@ export async function createSpecialty(name: string): Promise<Specialty> {
   return api.post<Specialty>('/specialties', { name });
 }
 
+export async function updateSpecialty(
+  id: string,
+  name: string,
+): Promise<Specialty> {
+  return api.patch<Specialty>(`/specialties/${id}`, { name });
+}
+
 export async function deleteSpecialty(id: string): Promise<void> {
   await api.delete<void>(`/specialties/${id}`);
 }

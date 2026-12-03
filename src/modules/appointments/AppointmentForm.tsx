@@ -3,9 +3,13 @@ import { Alert, Button, Field, Input, Modal, Select, Textarea } from '../../comp
 import {
   RECURRENCE_OPTIONS,
   calcAge,
+  formatWorkDays,
+  isPrivileged,
   todayISO,
+  workDayKey,
 } from '../../lib/utils';
 import type { Patient, Recurrence, User } from '../../lib/types';
+import { useSession } from '../auth/session';
 import { createAppointment } from './service';
 
 interface Props {
@@ -23,6 +27,8 @@ export default function AppointmentForm({
   patients,
   doctors,
 }: Props) {
+  const { user } = useSession();
+  const canOverrideWorkDays = isPrivileged(user);
   const [patientId, setPatientId] = useState('');
   const [doctorId, setDoctorId] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -43,6 +49,13 @@ export default function AppointmentForm({
     () => doctors.find((doctor) => doctor.id === doctorId),
     [doctors, doctorId],
   );
+  const doctorWorkDays = selectedDoctor?.workDays ?? [];
+  const selectedDay = workDayKey(date);
+  const dateAllowed =
+    !selectedDoctor ||
+    canOverrideWorkDays ||
+    doctorWorkDays.length === 0 ||
+    (selectedDay ? doctorWorkDays.includes(selectedDay) : true);
 
   useEffect(() => {
     if (!open) return;
@@ -67,6 +80,11 @@ export default function AppointmentForm({
     if (!doctorId) nextErrors.doctorId = 'Selecciona un doctor.';
     if (!date) nextErrors.date = 'Selecciona una fecha.';
     if (!time) nextErrors.time = 'Selecciona una hora.';
+    if (!dateAllowed) {
+      nextErrors.date = `El doctor solo atiende: ${formatWorkDays(
+        doctorWorkDays,
+      )}.`;
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
@@ -174,7 +192,8 @@ export default function AppointmentForm({
               <option value="">Selecciona un doctor</option>
               {doctors.map((doctor) => (
                 <option key={doctor.id} value={doctor.id}>
-                  Dr(a). {doctor.name} {doctor.lastName} · {doctor.specialty}
+                  Dr(a). {doctor.name} {doctor.lastName} · {doctor.specialty} ·{' '}
+                  {formatWorkDays(doctor.workDays)}
                 </option>
               ))}
             </Select>
@@ -190,14 +209,28 @@ export default function AppointmentForm({
             />
           </Field>
 
-          <Field label="Fecha" htmlFor="appointment-date" required error={errors.date}>
+          <Field
+            label="Fecha"
+            htmlFor="appointment-date"
+            required
+            error={errors.date}
+            hint={
+              selectedDoctor
+                ? `Días de trabajo: ${formatWorkDays(doctorWorkDays)}${
+                    canOverrideWorkDays
+                      ? ' · Puedes ignorar esta condición como jefe.'
+                      : ''
+                  }`
+                : undefined
+            }
+          >
             <Input
               id="appointment-date"
               type="date"
               min={todayISO()}
               value={date}
               onChange={(event) => setDate(event.target.value)}
-              invalid={!!errors.date}
+              invalid={!!errors.date || !dateAllowed}
             />
           </Field>
 

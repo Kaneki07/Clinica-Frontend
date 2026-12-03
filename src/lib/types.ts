@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'doctor' | 'recepcion';
+export type Role = 'jefe' | 'admin' | 'doctor' | 'recepcion';
 
 export type Permission =
   | 'patients.create'
@@ -14,13 +14,10 @@ export type Permission =
 
 export type AppointmentStatus =
   | 'pendiente'
-  | 'confirmada'
-  | 'en_sala'
-  | 'atendida'
-  | 'cancelada'
+  | 'asistio'
   | 'no_asistio';
 
-export type CiType = 'V' | 'E' | 'J' | 'P' | 'NP';
+export type CiType = 'V' | 'E' | 'M' | 'N' | 'SC';
 
 export type Recurrence =
   | 'none'
@@ -44,6 +41,8 @@ export interface User {
   active: boolean;
   permissions: Permission[];
   patientLimit?: number | null;
+  workDays: string[];
+  passwordView?: string;
   createdAt: string;
 }
 
@@ -124,6 +123,7 @@ export interface Specialty {
 export interface Session {
   user: User;
   loginAt: string;
+  token?: string;
 }
 
 export type BadgeTone =

@@ -6,10 +6,8 @@ export interface LoginInput {
   password: string;
 }
 
-export async function login(input: LoginInput): Promise<User> {
-  const response = await api.post<{ user: User; token: string }>(
-    '/auth/login',
-    input,
-  );
-  return response.user;
+export async function login(
+  input: LoginInput,
+): Promise<{ user: User; token: string }> {
+  return api.post<{ user: User; token: string }>('/auth/login', input);
 }

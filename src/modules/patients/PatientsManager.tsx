@@ -233,9 +233,9 @@ export default function PatientsManager() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5">
-                        {patient.ciType === 'NP' || !patient.ci ? (
+                        {!patient.ci ? (
                           <Badge tone="amber" dot>
-                            NP · No posee
+                            SC · Sin cédula
                           </Badge>
                         ) : (
                           <span className="font-mono text-xs text-slate-700">

@@ -13,12 +13,21 @@ export interface UserInput {
   password: string;
   permissions?: Permission[];
   patientLimit?: number | null;
+  workDays?: string[];
 }
 
 export interface UserUpdateInput {
   active?: boolean;
   permissions?: Permission[];
   patientLimit?: number | null;
+  workDays?: string[];
+  specialty?: string;
+  phone?: string;
+  name?: string;
+  lastName?: string;
+  email?: string;
+  ci?: string;
+  password?: string;
 }
 
 export async function listUsers(): Promise<User[]> {

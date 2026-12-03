@@ -10,7 +10,6 @@ import {
   Stethoscope,
   UserRound,
   Users,
-  X,
 } from 'lucide-react';
 import {
   Alert,
@@ -29,7 +28,6 @@ import {
   APPOINTMENT_STATUS,
   CI_TYPES,
   cn,
-  doctorStatusMeta,
   formatCi,
   formatDate,
   formatDateTime,
@@ -40,22 +38,16 @@ import {
 } from '../../lib/utils';
 import type {
   Appointment,
-  AppointmentStatus,
   CiType,
   ClinicSettings,
-  DoctorStatus,
   Notification,
   Patient,
   User,
 } from '../../lib/types';
-import { useSession } from '../auth/session';
+import { getSession, useSession } from '../auth/session';
 import { listPatients } from '../patients/service';
 import { listDoctors } from '../users/service';
-import {
-  listAppointments,
-  updateAppointmentStatus,
-} from '../appointments/service';
-import { listDoctorStatuses } from '../doctors/service';
+import { listAppointments } from '../appointments/service';
 import { getSettings } from '../settings/service';
 import {
   checkInPatient,
@@ -76,16 +68,16 @@ const NOTIFICATION_LABEL = {
 export default function ReceptionPanel() {
   const { user } = useSession();
   const canCheckIn = hasPermission(user, 'reception.checkin');
-  const canManageAppointments = hasPermission(user, 'appointments.manage');
+  const canViewPatients =
+    user?.role === 'jefe' || user?.role === 'admin';
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [doctors, setDoctors] = useState<User[]>([]);
-  const [statuses, setStatuses] = useState<DoctorStatus[]>([]);
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [query, setQuery] = useState('');
 
@@ -97,25 +89,25 @@ export default function ReceptionPanel() {
   const date = todayISO();
 
   async function refresh() {
+    const sessionRole = getSession()?.user.role;
+    const includePatients = sessionRole !== 'recepcion';
+
     const [
       nextAppointments,
       nextPatients,
       nextDoctors,
-      nextStatuses,
       nextNotifications,
       nextSettings,
     ] = await Promise.all([
       listAppointments(),
-      listPatients(),
+      includePatients ? listPatients() : Promise.resolve([]),
       listDoctors(),
-      listDoctorStatuses(),
       listNotifications(),
       getSettings(),
     ]);
     setAppointments(nextAppointments);
     setPatients(nextPatients);
     setDoctors(nextDoctors);
-    setStatuses(nextStatuses);
     setNotifications(nextNotifications);
     setSettings(nextSettings);
   }
@@ -186,19 +178,11 @@ export default function ReceptionPanel() {
     event.preventDefault();
     setNotice(null);
 
-    if (ciType !== 'NP' && !ci.trim()) {
-      setNotice({
-        tone: 'danger',
-        message: 'Ingresa la cédula del paciente para consultar su cita.',
-      });
-      return;
-    }
-
-    if (ciType === 'NP') {
+    if (!ci.trim()) {
       setNotice({
         tone: 'danger',
         message:
-          'Los pacientes sin cédula no se pueden buscar. Pide su número de historia o registra un documento.',
+          'Ingresa la cédula o el código del paciente para consultar su cita.',
       });
       return;
     }
@@ -238,30 +222,6 @@ export default function ReceptionPanel() {
       });
     } finally {
       setChecking(false);
-    }
-  }
-
-  async function changeStatus(
-    appointment: Appointment,
-    status: AppointmentStatus,
-    message: string,
-  ) {
-    setBusyId(appointment.id);
-    try {
-      await updateAppointmentStatus(appointment.id, status);
-      setAppointments((current) =>
-        current.map((item) =>
-          item.id === appointment.id ? { ...item, status } : item,
-        ),
-      );
-      setNotice({ tone: 'success', message });
-    } catch {
-      setNotice({
-        tone: 'danger',
-        message: 'No se pudo actualizar la cita.',
-      });
-    } finally {
-      setBusyId(null);
     }
   }
 
@@ -353,15 +313,15 @@ export default function ReceptionPanel() {
                   id="checkin-ci"
                   value={ci}
                   onChange={(event) => setCi(event.target.value)}
-                  placeholder="12345678"
-                  inputMode="numeric"
-                  disabled={!canCheckIn || ciType === 'NP'}
+                  placeholder={ciType === 'SC' ? 'SC-XXXXXXXX' : '12345678'}
+                  inputMode={ciType === 'SC' ? 'text' : 'numeric'}
+                  disabled={!canCheckIn}
                 />
               </Field>
               <Button
                 type="submit"
                 loading={checking}
-                disabled={!canCheckIn || ciType === 'NP'}
+                disabled={!canCheckIn}
                 className="h-10"
               >
                 <Search className="h-4 w-4" />
@@ -426,10 +386,11 @@ export default function ReceptionPanel() {
                 >
                   {APPOINTMENT_STATUS[checkInResult.appointment.status].label}
                 </Badge>
-              </div>
-            </Card>
+            </div>
+          </Card>
           ) : null}
 
+          {canViewPatients ? (
           <Card>
             <CardHeader
               title="Pacientes de hoy"
@@ -521,88 +482,9 @@ export default function ReceptionPanel() {
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                        {appointment.status === 'pendiente' ? (
-                          <Button
-                            size="sm"
-                            variant="soft"
-                            disabled={
-                              !canManageAppointments || busyId === appointment.id
-                            }
-                            onClick={() =>
-                              void changeStatus(
-                                appointment,
-                                'confirmada',
-                                'Llegada del paciente confirmada.',
-                              )
-                            }
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            Marcar presente
-                          </Button>
-                        ) : null}
-
-                        {appointment.status === 'confirmada' ? (
-                          <Button
-                            size="sm"
-                            variant="soft"
-                            disabled={
-                              !canManageAppointments || busyId === appointment.id
-                            }
-                            onClick={() =>
-                              void changeStatus(
-                                appointment,
-                                'en_sala',
-                                'Paciente pasado a sala de espera.',
-                              )
-                            }
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            Pasar a sala
-                          </Button>
-                        ) : null}
-
-                        {appointment.status === 'en_sala' ? (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            disabled={
-                              !canManageAppointments || busyId === appointment.id
-                            }
-                            onClick={() =>
-                              void changeStatus(
-                                appointment,
-                                'atendida',
-                                'Paciente marcado como atendido.',
-                              )
-                            }
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            Atendida
-                          </Button>
-                        ) : null}
-
-                        {['pendiente', 'confirmada', 'en_sala'].includes(
-                          appointment.status,
-                        ) ? (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title="Marcar como no asistió"
-                            aria-label="Marcar como no asistió"
-                            disabled={
-                              !canManageAppointments || busyId === appointment.id
-                            }
-                            onClick={() =>
-                              void changeStatus(
-                                appointment,
-                                'no_asistio',
-                                'Paciente marcado como no asistió.',
-                              )
-                            }
-                          >
-                            <X className="h-4 w-4 text-slate-400" />
-                          </Button>
-                        ) : null}
+                        <Badge tone={meta.tone} dot>
+                          {meta.label}
+                        </Badge>
                       </div>
                     </li>
                   );
@@ -618,6 +500,7 @@ export default function ReceptionPanel() {
               )}
             </div>
           </Card>
+          ) : null}
 
           <Card>
             <CardHeader
@@ -720,40 +603,31 @@ export default function ReceptionPanel() {
         <div className="space-y-5">
           <Card>
             <CardHeader
-              title="Disponibilidad médica"
-              description="Estado actual de cada doctor."
+              title="Doctores de hoy"
+              description="Especialistas con agenda en la clínica."
               icon={<Stethoscope className="h-4 w-4" />}
             />
             <ul className="divide-y divide-slate-100">
-              {doctors.map((doctor) => {
-                const inConsultation =
-                  statuses.find((item) => item.doctorId === doctor.id)
-                    ?.inConsultation ?? false;
-                const meta = doctorStatusMeta(inConsultation);
-                return (
-                  <li key={doctor.id} className="px-5 py-3.5 sm:px-6">
-                    <div className="flex items-center gap-3">
-                      <Avatar
-                        name={doctor.name}
-                        lastName={doctor.lastName}
-                        size="sm"
-                        tone="sky"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-slate-800">
-                          Dr(a). {doctor.name} {doctor.lastName}
-                        </p>
-                        <p className="truncate text-xs text-slate-500">
-                          {doctor.specialty}
-                        </p>
-                      </div>
-                      <Badge tone={meta.tone} dot>
-                        {meta.label}
-                      </Badge>
+              {doctors.map((doctor) => (
+                <li key={doctor.id} className="px-5 py-3.5 sm:px-6">
+                  <div className="flex items-center gap-3">
+                    <Avatar
+                      name={doctor.name}
+                      lastName={doctor.lastName}
+                      size="sm"
+                      tone="sky"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-slate-800">
+                        Dr(a). {doctor.name} {doctor.lastName}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">
+                        {doctor.specialty}
+                      </p>
                     </div>
-                  </li>
-                );
-              })}
+                  </div>
+                </li>
+              ))}
             </ul>
           </Card>
 
@@ -764,27 +638,27 @@ export default function ReceptionPanel() {
               icon={<CalendarDays className="h-4 w-4" />}
             />
             <div className="grid grid-cols-2 gap-3 p-5 sm:p-6">
-              {(
-                ['pendiente', 'confirmada', 'en_sala', 'atendida'] as const
-              ).map((status) => {
-                const count = appointments.filter(
-                  (appointment) => appointment.status === status,
-                ).length;
-                const meta = APPOINTMENT_STATUS[status];
-                return (
-                  <div
-                    key={status}
-                    className="rounded-xl border border-slate-100 bg-slate-50/60 p-3"
-                  >
-                    <p className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
-                      {meta.label}
-                    </p>
-                    <p className="font-display mt-1 text-2xl font-semibold text-slate-900">
-                      {count}
-                    </p>
-                  </div>
-                );
-              })}
+              {(['pendiente', 'asistio', 'no_asistio'] as const).map(
+                (status) => {
+                  const count = appointments.filter(
+                    (appointment) => appointment.status === status,
+                  ).length;
+                  const meta = APPOINTMENT_STATUS[status];
+                  return (
+                    <div
+                      key={status}
+                      className="rounded-xl border border-slate-100 bg-slate-50/60 p-3"
+                    >
+                      <p className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase">
+                        {meta.label}
+                      </p>
+                      <p className="font-display mt-1 text-2xl font-semibold text-slate-900">
+                        {count}
+                      </p>
+                    </div>
+                  );
+                },
+              )}
             </div>
           </Card>
         </div>

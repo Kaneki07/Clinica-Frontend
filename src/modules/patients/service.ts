@@ -12,6 +12,7 @@ export interface PatientInput {
   isMinor: boolean;
   guardianName?: string;
   guardianCi?: string;
+  childNumber?: number;
 }
 
 export async function listPatients(): Promise<Patient[]> {
@@ -20,7 +21,10 @@ export async function listPatients(): Promise<Patient[]> {
 
 export async function createPatient(input: PatientInput): Promise<Patient> {
   return api.post<Patient>('/patients', {
-    ci: input.ciType === 'NP' ? undefined : input.ci?.trim() || undefined,
+    ci:
+      input.ciType === 'SC' || input.ciType === 'M' || input.ciType === 'N'
+        ? undefined
+        : input.ci?.trim() || undefined,
     ciType: input.ciType,
     name: input.name.trim(),
     lastName: input.lastName.trim(),
@@ -30,6 +34,7 @@ export async function createPatient(input: PatientInput): Promise<Patient> {
     isMinor: input.isMinor,
     guardianName: input.guardianName?.trim() || undefined,
     guardianCi: input.guardianCi?.trim() || undefined,
+    childNumber: input.childNumber,
   });
 }
 

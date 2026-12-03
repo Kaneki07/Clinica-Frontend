@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type SyntheticEvent } from 'react';
 import {
   BellRing,
-  Check,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -24,11 +23,9 @@ import {
   Textarea,
 } from '../../components/ui';
 import {
-  APPOINTMENT_STATUS,
-  DOCTOR_STATUS_META,
   cn,
-  doctorStatusMeta,
   formatTime,
+  formatWorkDays,
   hasPermission,
   isActiveStatus,
   pluralize,
@@ -36,7 +33,6 @@ import {
 } from '../../lib/utils';
 import type {
   Appointment,
-  DoctorStatus,
   NotificationType,
   Patient,
   User,
@@ -47,22 +43,18 @@ import { listDoctors } from '../users/service';
 import {
   listAppointments,
   moveAppointment,
-  updateAppointmentStatus,
 } from '../appointments/service';
 import { createNotification } from '../reception/service';
-import { listDoctorStatuses, setDoctorStatus } from './service';
 
 type Notice = { tone: 'success' | 'danger'; message: string } | null;
 
 export default function DoctorQueue() {
   const { user } = useSession();
   const canOperate = hasPermission(user, 'appointments.manage');
-  const canManageStatus = hasPermission(user, 'doctors.manage');
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [doctors, setDoctors] = useState<User[]>([]);
-  const [statuses, setStatuses] = useState<DoctorStatus[]>([]);
   const [doctorId, setDoctorId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -73,17 +65,14 @@ export default function DoctorQueue() {
   const [sending, setSending] = useState(false);
 
   async function refresh() {
-    const [nextAppointments, nextPatients, nextDoctors, nextStatuses] =
-      await Promise.all([
-        listAppointments(),
-        listPatients(),
-        listDoctors(),
-        listDoctorStatuses(),
-      ]);
+    const [nextAppointments, nextPatients, nextDoctors] = await Promise.all([
+      listAppointments(),
+      listPatients(),
+      listDoctors(),
+    ]);
     setAppointments(nextAppointments);
     setPatients(nextPatients);
     setDoctors(nextDoctors);
-    setStatuses(nextStatuses);
   }
 
   useEffect(() => {
@@ -111,7 +100,11 @@ export default function DoctorQueue() {
   }, [user]);
 
   useEffect(() => {
-    if (user?.role === 'admin' && !doctorId && doctors.length > 0) {
+    if (
+      (user?.role === 'admin' || user?.role === 'jefe') &&
+      !doctorId &&
+      doctors.length > 0
+    ) {
       setDoctorId(doctors[0].id);
     }
   }, [user, doctors, doctorId]);
@@ -123,10 +116,6 @@ export default function DoctorQueue() {
   }, [notice]);
 
   const doctor = doctors.find((candidate) => candidate.id === doctorId);
-  const inConsultation =
-    statuses.find((item) => item.doctorId === doctorId)?.inConsultation ??
-    false;
-  const currentMeta = doctorStatusMeta(inConsultation);
 
   const patientById = useMemo(() => {
     const map = new Map<string, Patient>();
@@ -149,46 +138,12 @@ export default function DoctorQueue() {
   const activeQueue = queue.filter((appointment) =>
     isActiveStatus(appointment.status),
   );
-  const attended = queue.filter(
-    (appointment) => appointment.status === 'atendida',
+  const assisted = queue.filter(
+    (appointment) => appointment.status === 'asistio',
   ).length;
   const pending = queue.filter(
     (appointment) => appointment.status === 'pendiente',
   ).length;
-
-  async function updateAvailability(nextInConsultation: boolean) {
-    if (!doctorId) return;
-    try {
-      await setDoctorStatus(doctorId, nextInConsultation);
-      setStatuses((current) => {
-        const exists = current.some((item) => item.doctorId === doctorId);
-        if (exists) {
-          return current.map((item) =>
-            item.doctorId === doctorId
-              ? { ...item, inConsultation: nextInConsultation }
-              : item,
-          );
-        }
-        return [
-          ...current,
-          {
-            doctorId,
-            inConsultation: nextInConsultation,
-            updatedAt: new Date().toISOString(),
-          },
-        ];
-      });
-      setNotice({
-        tone: 'success',
-        message: `Estado actualizado a "${doctorStatusMeta(nextInConsultation).label}".`,
-      });
-    } catch {
-      setNotice({
-        tone: 'danger',
-        message: 'No se pudo actualizar la disponibilidad.',
-      });
-    }
-  }
 
   async function reorder(appointment: Appointment, direction: 'up' | 'down') {
     setBusyId(appointment.id);
@@ -197,28 +152,6 @@ export default function DoctorQueue() {
       setAppointments(await listAppointments());
     } catch {
       setNotice({ tone: 'danger', message: 'No se pudo cambiar el orden.' });
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function markAttended(appointment: Appointment) {
-    setBusyId(appointment.id);
-    try {
-      await updateAppointmentStatus(appointment.id, 'atendida');
-      setAppointments((current) =>
-        current.map((item) =>
-          item.id === appointment.id
-            ? { ...item, status: 'atendida', updatedAt: new Date().toISOString() }
-            : item,
-        ),
-      );
-      setNotice({ tone: 'success', message: 'Paciente marcado como atendido.' });
-    } catch {
-      setNotice({
-        tone: 'danger',
-        message: 'No se pudo actualizar la atención.',
-      });
     } finally {
       setBusyId(null);
     }
@@ -277,7 +210,7 @@ export default function DoctorQueue() {
             Organiza el orden de atención y comunícate con recepción.
           </p>
         </div>
-        {user?.role === 'admin' ? (
+        {user?.role === 'admin' || user?.role === 'jefe' ? (
           <Select
             value={doctorId}
             onChange={(event) => setDoctorId(event.target.value)}
@@ -297,7 +230,7 @@ export default function DoctorQueue() {
       {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
 
       <Card className="overflow-hidden">
-        <div className="grid gap-4 p-5 sm:p-6 lg:grid-cols-[1.4fr_1fr]">
+        <div className="grid gap-4 p-5 sm:p-6">
           <div className="flex items-start gap-4">
             <Avatar
               name={doctor?.name ?? 'Doctor'}
@@ -315,52 +248,16 @@ export default function DoctorQueue() {
                 {doctor?.specialty ?? 'Sin especialidad'}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Badge tone={currentMeta.tone} dot>
-                  {currentMeta.label}
+                <Badge tone="sky" dot>
+                  {formatWorkDays(doctor?.workDays)}
                 </Badge>
                 <span className="text-xs text-slate-400">
                   {pluralize(queue.length, 'cita hoy', 'citas hoy')} ·{' '}
                   {pluralize(pending, 'pendiente', 'pendientes')} ·{' '}
-                  {pluralize(attended, 'atendida', 'atendidas')}
+                  {pluralize(assisted, 'asistió', 'asistieron')}
                 </span>
               </div>
             </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-            <p className="mb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-              Estado de consulta
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {[
-                { value: false, meta: DOCTOR_STATUS_META.available },
-                { value: true, meta: DOCTOR_STATUS_META.consultation },
-              ].map((option) => {
-                const selected = inConsultation === option.value;
-                return (
-                  <button
-                    key={String(option.value)}
-                    type="button"
-                    disabled={!canManageStatus || !doctorId}
-                    onClick={() => void updateAvailability(option.value)}
-                    className={cn(
-                      'flex flex-col items-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-semibold transition',
-                      selected
-                        ? 'border-brand-500 bg-white text-slate-800 shadow-sm'
-                        : 'border-transparent text-slate-500 hover:bg-white/70',
-                      !canManageStatus && 'cursor-not-allowed opacity-60',
-                    )}
-                  >
-                    <span className={cn('h-2 w-2 rounded-full', option.meta.dot)} />
-                    {option.meta.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
-              Marca «En consulta» mientras atiendes a un paciente. Recepción verá
-              este estado en tiempo real.
-            </p>
           </div>
         </div>
       </Card>
@@ -391,7 +288,6 @@ export default function DoctorQueue() {
           <ul className="divide-y divide-slate-100">
             {queue.map((appointment) => {
               const patient = patientById.get(appointment.patientId);
-              const meta = APPOINTMENT_STATUS[appointment.status];
               const active = isActiveStatus(appointment.status);
               const activeIndex = activeQueue.findIndex(
                 (item) => item.id === appointment.id,
@@ -424,9 +320,6 @@ export default function DoctorQueue() {
                             ? `${patient.name} ${patient.lastName}`
                             : 'Paciente eliminado'}
                         </p>
-                        <Badge tone={meta.tone} dot>
-                          {meta.label}
-                        </Badge>
                         {patient?.isMinor ? (
                           <Badge tone="violet">Menor</Badge>
                         ) : null}
@@ -494,22 +387,8 @@ export default function DoctorQueue() {
                       </Button>
                     ) : null}
 
-                    {appointment.status === 'en_sala' ? (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => void markAttended(appointment)}
-                        disabled={!canOperate}
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Atendida
-                      </Button>
-                    ) : null}
-
                     {!active ? (
-                      <span className="text-xs text-slate-400">
-                        {meta.label}
-                      </span>
+                      <span className="text-xs text-slate-400">No asistió</span>
                     ) : null}
                   </div>
                 </li>

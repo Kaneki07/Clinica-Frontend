@@ -15,7 +15,7 @@ const {
   title = 'Panel general',
   subtitle,
   active = 'dashboard',
-  roles = 'admin,doctor,recepcion',
+  roles = 'jefe,admin,doctor,recepcion',
   bare = false,
 } = Astro.props;
 
@@ -68,8 +68,11 @@ const apiBaseUrl = (
     <script is:inline define:vars={{ requiredRoles: roles, isBare: bare, apiBaseUrl }}>
       (function () {
         const SESSION_KEY = 'clinica.session.v1';
+        const TOKEN_KEY = 'clinica.token.v1';
+        const LOGGED_OUT_KEY = 'clinica.logged-out-at';
         const ROLE_LABELS = {
-          admin: 'Administración',
+          jefe: 'Jefe del departamento',
+          admin: 'Departamento',
           doctor: 'Doctor',
           recepcion: 'Recepción',
         };
@@ -144,15 +147,21 @@ const apiBaseUrl = (
         async function refreshNotificationCount() {
           if (
             !session ||
-            (session.user.role !== 'admin' && session.user.role !== 'recepcion')
+            (session.user.role !== 'jefe' &&
+              session.user.role !== 'admin' &&
+              session.user.role !== 'recepcion')
           ) {
             return;
           }
 
           try {
+            const token = localStorage.getItem(TOKEN_KEY);
             const response = await fetch(apiBaseUrl + '/notifications', {
               credentials: 'include',
-              headers: { Accept: 'application/json' },
+              headers: {
+                Accept: 'application/json',
+                ...(token ? { Authorization: 'Bearer ' + token } : {}),
+              },
             });
             if (!response.ok) return;
             const notifications = await response.json();
@@ -191,6 +200,10 @@ const apiBaseUrl = (
 
         document.querySelectorAll('[data-logout]').forEach(function (button) {
           button.addEventListener('click', async function () {
+            const token = localStorage.getItem(TOKEN_KEY);
+            localStorage.removeItem(SESSION_KEY);
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.setItem(LOGGED_OUT_KEY, String(Date.now()));
             try {
               await fetch(apiBaseUrl + '/auth/logout', {
                 method: 'POST',
@@ -198,14 +211,14 @@ const apiBaseUrl = (
                 headers: {
                   'Content-Type': 'application/json',
                   Accept: 'application/json',
+                  ...(token ? { Authorization: 'Bearer ' + token } : {}),
                 },
                 body: '{}',
               });
             } catch (error) {
               /* se limpia la sesión local igualmente */
             }
-            localStorage.removeItem(SESSION_KEY);
-            window.location.href = '/';
+            window.location.replace('/');
           });
         });
 
